@@ -59,7 +59,9 @@ namespace VsDbgMcp.Host
         protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-            MessageFilter.EnsureInstalled();
+
+            // The shell owns this thread's OLE message filter. Replacing it can send
+            // editing commands to the code editor while a ReSharper popup has focus.
 
             _pid = System.Diagnostics.Process.GetCurrentProcess().Id;
             _token = Guid.NewGuid().ToString("N");

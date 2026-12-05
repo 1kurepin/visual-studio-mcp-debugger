@@ -159,8 +159,8 @@ namespace VsDbgMcp.Host
         }
 
         /// <summary>
-        /// Runs on the UI thread with the message filter installed, which is what keeps
-        /// calls made during break mode from failing with an RPC rejection.
+        /// Runs automation on the UI thread, leaving the shell's OLE message filter
+        /// and command routing intact.
         ///
         /// Every tool passes through here, which makes it the one place that can record
         /// what the agent did and the one place that can refuse to let it.
@@ -170,7 +170,6 @@ namespace VsDbgMcp.Host
             if (Activity.Paused) throw new InvalidOperationException(Activity.PausedMessage);
 
             await _jtf.SwitchToMainThreadAsync();
-            MessageFilter.EnsureInstalled();
 
             // Only the commands that resume execution make Visual Studio come forward,
             // and only those should hand the foreground back afterwards. Arming on every
@@ -806,7 +805,6 @@ namespace VsDbgMcp.Host
             _jtf.Run(async () =>
             {
                 await _jtf.SwitchToMainThreadAsync();
-                MessageFilter.EnsureInstalled();
                 stop.BreakpointId = _breakpoints.MatchLocation(stop.Frame);
                 if (_watches.Length > 0) stop.Watches = EvaluateWatches();
             });

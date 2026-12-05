@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.3.1 (local build)
+
+- Preserve Visual Studio's OLE message filter when the extension loads and serves
+  debugger or build calls. This addresses a conflict with ReSharper where typing
+  reaches a search popup but Backspace and paste commands edit the source beneath
+  it. See [the manual regression checks](tests/live/resharper.md).
+
 ## 0.10.3
 
 - Each `vsdbgmcp.exe` no longer loads every saved profile into memory at startup.

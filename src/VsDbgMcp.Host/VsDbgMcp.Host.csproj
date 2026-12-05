@@ -33,9 +33,9 @@
       the enclosing helper already switched threads.
 
       The invariant is structural here: every automation call in this assembly goes
-      through DebugHost.UI or ProjectSystem.UI, which await SwitchToMainThreadAsync and
-      install the message filter before invoking the body. Nothing touches the DTE by
-      any other path. The rest of the VSTHRD rules stay on.
+      through DebugHost.UI or ProjectSystem.UI, which await SwitchToMainThreadAsync
+      before invoking the body, preserving the shell's OLE message filter. Nothing
+      touches the DTE by any other path. The rest of the VSTHRD rules stay on.
     -->
     <NoWarn>$(NoWarn);VSTHRD010</NoWarn>
 
@@ -102,7 +102,6 @@
     <Compile Include="FocusGuard.cs" />
     <Compile Include="FrameReader.cs" />
     <Compile Include="InstanceDirectory.cs" />
-    <Compile Include="MessageFilter.cs" />
     <Compile Include="NativeReader.cs" />
     <Compile Include="PipeServer.cs" />
     <Compile Include="SecurePipe.cs" />

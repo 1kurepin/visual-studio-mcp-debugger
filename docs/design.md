@@ -595,11 +595,13 @@ model is pleasanter to work in but does not expose the debugger.
 
 ## 9. Reliability
 
-- **COM re-entrancy is the main source of flakiness in VS extensions.** While
-  the debuggee is in break mode, DTE calls throw `RPC_E_CALL_REJECTED` and
-  `RPC_E_SERVERCALL_RETRYLATER`. Install an `IOleMessageFilter` and retry with
-  backoff on every hop, from the first commit. This is not a later hardening
-  pass; retrofitting it means touching every call site.
+- **Preserve the shell's OLE message filter.** The host makes its automation
+  calls in-process on the UI thread via `JoinableTaskFactory`. It must not
+  install an `IOleMessageFilter` there: `CoRegisterMessageFilter` replaces the
+  existing thread filter, which can break command routing in other extensions.
+  With ReSharper, characters can reach a search popup while Backspace and paste
+  commands edit the source underneath it. A retry filter intended for an external
+  automation client must not replace Visual Studio's own UI-thread filter.
 - The pipe listener runs on a background thread. Only the specific COM call
   hops to the UI thread, via `JoinableTaskFactory`. No long operation ever
   occupies the UI thread.
@@ -636,8 +638,8 @@ first time an agent attaches, without taking focus.
 saying a person stopped it, so an agent gets a reason rather than a hang.
 
 The kill switch works because every tool already passes through one helper on its
-way to the UI thread — the same choke point that switches threads and installs
-the message filter, which is why there is one place to refuse.
+way to the UI thread — the same choke point that switches threads, which is why
+there is one place to refuse.
 
 **The audit trail is reported by the shim, not recorded in the extension.** The
 text an agent was given only exists on the shim side, so anything the extension
@@ -802,9 +804,9 @@ wants.
 **VSTHRD010 is suppressed, with the reason recorded in the project file.** It
 fires on lambdas because it analyses each as its own context and cannot see
 that the enclosing helper already switched threads. Every automation call goes
-through one of two helpers that await `SwitchToMainThreadAsync` and install the
-message filter first; nothing reaches the DTE by another path. The rest of the
-threading rules stay on.
+through one of two helpers that await `SwitchToMainThreadAsync`, preserving the
+shell's OLE message filter; nothing reaches the DTE by another path. The rest of
+the threading rules stay on.
 
 **Expression evaluation goes through the debug engine, not the automation
 model.** `EnvDTE.Debugger.GetExpression` always permits function evaluation,

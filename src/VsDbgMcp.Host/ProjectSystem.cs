@@ -91,7 +91,6 @@ namespace VsDbgMcp.Host
             if (Activity.Paused) throw new InvalidOperationException(Activity.PausedMessage);
 
             await _jtf.SwitchToMainThreadAsync();
-            MessageFilter.EnsureInstalled();
 
             // Not recorded here, for the same reason as the debug host: the shim reports
             // the call once it has the reply. Recording here too listed every build tool
