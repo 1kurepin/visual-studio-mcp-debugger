@@ -168,7 +168,7 @@ namespace VsDbgMcp.Host
         }
 
         public static VarsResult Scope(IDebugStackFrame2 frame, string scope, int depth, string filter,
-            bool sharedAddresses)
+            bool sharedAddresses, int maxVariables = 500)
         {
             var result = new VarsResult();
             if (frame == null)
@@ -193,7 +193,7 @@ namespace VsDbgMcp.Host
             var properties = new List<IDebugProperty2>();
             var inScope = 0;
 
-            var rows = Drain(enumerator, 500, out var listing);
+            var rows = Drain(enumerator, maxVariables, out var listing);
             ComRelease.Release(enumerator);
             try
             {
@@ -309,7 +309,7 @@ namespace VsDbgMcp.Host
         /// reference comes back with the reply, so the caller never types it.
         /// </summary>
         public static VarsResult Expand(IDebugStackFrame2 frame, string reference, int depth, string typeModule,
-            int? index, string key)
+            int? index, string key, bool includeNativeFallback = true)
         {
             var result = new VarsResult();
             if (frame == null)
@@ -351,13 +351,13 @@ namespace VsDbgMcp.Host
                 result.Nodes = Children(property, depth, out var note);
                 result.Message = note;
 
-                if (ContainerElement.In(result.Nodes).Count == 0)
+                if (includeNativeFallback && ContainerElement.In(result.Nodes).Count == 0)
                     AlsoRaw(context, result, reference, typeModule, ValueOf(property), result.Nodes.Count);
 
                 return result;
             }
 
-            return Element(frame, context, property, reference, depth, typeModule, index, key);
+            return Element(frame, context, property, reference, depth, typeModule, index, key, includeNativeFallback);
         }
 
         /// <summary>
@@ -552,7 +552,8 @@ namespace VsDbgMcp.Host
         /// this picks a row rather than writing any C++ of its own.
         /// </summary>
         static VarsResult Element(IDebugStackFrame2 frame, IDebugExpressionContext2 context,
-            IDebugProperty2 property, string reference, int depth, string typeModule, int? index, string key)
+            IDebugProperty2 property, string reference, int depth, string typeModule, int? index, string key,
+            bool includeNativeFallback)
         {
             // A key is compared against the element's own key, which for a map is its
             // "first" child, so a key search has to read one level deeper than an index.
@@ -569,7 +570,8 @@ namespace VsDbgMcp.Host
 
                 // The container the visualizer says is empty is exactly the one somebody
                 // is asking for an element of, so the raw view belongs in the refusal.
-                AlsoRaw(context, refusal, reference, typeModule, ValueOf(property), rows.Count);
+                if (includeNativeFallback)
+                    AlsoRaw(context, refusal, reference, typeModule, ValueOf(property), rows.Count);
                 return refusal;
             }
 
@@ -598,7 +600,7 @@ namespace VsDbgMcp.Host
 
             // Expanded through the reference the caller is being given, which is also what
             // shows that the reference works.
-            var deeper = Expand(frame, chosen.Ref, depth, typeModule, null, null);
+            var deeper = Expand(frame, chosen.Ref, depth, typeModule, null, null, includeNativeFallback);
             chosen.Children = deeper.Nodes;
 
             return new VarsResult

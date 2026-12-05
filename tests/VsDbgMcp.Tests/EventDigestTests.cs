@@ -133,14 +133,14 @@ namespace VsDbgMcp.Tests
         }
 
         /// <summary>The shim as a client sees it: a process speaking MCP over stdio.</summary>
-        sealed class Server : IDisposable
+        internal sealed class Server : IDisposable
         {
             Process _process;
             int _id;
 
             public JsonElement Initialized { get; private set; }
 
-            public static async Task<Server> StartAsync(string dataDir)
+            public static async Task<Server> StartAsync(string dataDir, string profile = null)
             {
                 var start = new ProcessStartInfo("dotnet")
                 {
@@ -150,6 +150,11 @@ namespace VsDbgMcp.Tests
                 start.ArgumentList.Add(typeof(EvidenceTools).Assembly.Location);
                 start.ArgumentList.Add("--cwd");
                 start.ArgumentList.Add(@"D:\repo\Engine");
+                if (profile != null)
+                {
+                    start.ArgumentList.Add("--profile");
+                    start.ArgumentList.Add(profile);
+                }
                 start.Environment["VSDBGMCP_DATA_DIR"] = dataDir;
 
                 var server = new Server { _process = Process.Start(start) };
@@ -166,6 +171,8 @@ namespace VsDbgMcp.Tests
 
             public Task<JsonElement> CallAsync(string tool, object arguments) =>
                 RequestAsync("tools/call", new { name = tool, arguments });
+
+            public Task<JsonElement> ListToolsAsync() => RequestAsync("tools/list", new { });
 
             async Task<JsonElement> RequestAsync(string method, object arguments)
             {

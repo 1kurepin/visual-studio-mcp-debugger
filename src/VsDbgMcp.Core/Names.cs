@@ -11,6 +11,7 @@ namespace VsDbgMcp
     public static class Names
     {
         public const string Product = "vsdbgmcp";
+        public const int ManagedInspectionContract = 12;
 
         /// <summary>
         /// Bumped when IDebugHost or IProjectSystem change shape.
@@ -28,8 +29,9 @@ namespace VsDbgMcp
         /// 9: compact capture IDs; older shims require GUID-shaped capture IDs.
         /// 10: operations completing and the solution changing are pushed to the shim.
         /// 11: the shim sends the instance token before JSON-RPC starts (PipeToken).
+        /// 12: bounded managed frame reads and expansion without native fallback.
         /// </summary>
-        public const int ContractVersion = 11;
+        public const int ContractVersion = ManagedInspectionContract;
 
         public const string InstanceFilePrefix = "inst-";
         public const string InstanceFileSuffix = ".json";
