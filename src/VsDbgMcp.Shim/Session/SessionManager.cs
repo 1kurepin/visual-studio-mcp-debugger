@@ -77,23 +77,13 @@ namespace VsDbgMcp.Shim.Session
                 foreach (var record in records)
                 {
                     seen.Add(record.Pid);
-
-                    HostLink existing;
-                    lock (_links) _links.TryGetValue(record.Pid, out existing);
-                    if (existing != null)
-                    {
-                        existing.UpdateRecord(record);
-                        if (!existing.IsConnected) await existing.ConnectAsync(ct).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    var link = new HostLink(record, Events, Log);
-                    await link.ConnectAsync(ct).ConfigureAwait(false);
-                    lock (_links) _links[record.Pid] = link;
+                    await ConnectDiscoveredAsync(record, ct).ConfigureAwait(false);
                 }
 
                 List<int> vanished;
-                lock (_links) vanished = _links.Keys.Where(p => !seen.Contains(p)).ToList();
+                lock (_links)
+                    vanished = _links.Where(entry => !seen.Contains(entry.Key) && !entry.Value.IsConnected)
+                        .Select(entry => entry.Key).ToList();
 
                 foreach (var pid in vanished)
                 {
@@ -131,38 +121,66 @@ namespace VsDbgMcp.Shim.Session
         /// </summary>
         public async Task<HostLink> ResolveAsync(string instance, CancellationToken ct)
         {
+            var selector = string.IsNullOrWhiteSpace(instance) ? _sticky : instance.Trim();
+            if (selector != null) return await ResolvePinnedAsync(selector, ct).ConfigureAwait(false);
+
             var links = await RefreshAsync(false, ct).ConfigureAwait(false);
-            var records = links.Select(l => l.Record).ToList();
+            var route = Router.ByDirectory(links.Select(link => link.Record).ToList(), Cwd);
+            var selected = links.FirstOrDefault(link => link.Record.Pid == route.Instance?.Pid);
 
-            if (records.Count == 0)
+            if (links.Count == 0 || selected?.IsConnected == false)
             {
-                // One forced retry: Visual Studio may have started since the last look.
                 links = await RefreshAsync(true, ct).ConfigureAwait(false);
-                records = links.Select(l => l.Record).ToList();
+                route = Router.ByDirectory(links.Select(link => link.Record).ToList(), Cwd);
+                selected = links.FirstOrDefault(link => link.Record.Pid == route.Instance?.Pid);
             }
 
-            RouteResult route;
+            if (selected == null) throw new RoutingException(Router.Explain(route, Cwd));
+            return RequireConnection(selected);
+        }
 
-            if (!string.IsNullOrWhiteSpace(instance))
+        async Task<HostLink> ResolvePinnedAsync(string selector, CancellationToken ct)
+        {
+            await _refreshGate.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                route = Router.SelectExplicit(records, instance);
-            }
-            else if (!string.IsNullOrEmpty(_sticky) &&
-                     records.Any(r => string.Equals(r.Id, _sticky, StringComparison.OrdinalIgnoreCase)))
-            {
-                route = Router.SelectExplicit(records, _sticky);
-            }
-            else
-            {
-                route = Router.ByDirectory(records, Cwd);
-            }
+                if (int.TryParse(selector, out var pid))
+                {
+                    lock (_links)
+                        if (_links.TryGetValue(pid, out var connected) && connected.IsConnected)
+                            return connected;
+                }
 
-            if (route == null || route.Outcome != RouteOutcome.Resolved)
-                throw new RoutingException(Router.Explain(route ?? new RouteResult { Outcome = RouteOutcome.NoInstances }, Cwd));
+                // A broken pipe needs a fresh record. Select before connecting so
+                // a pinned call never handshakes with unrelated windows.
+                var route = Router.SelectExplicit(_store.Discover(), selector);
+                if (route.Outcome != RouteOutcome.Resolved)
+                    throw new RoutingException(Router.Explain(route, Cwd));
+                return RequireConnection(await ConnectDiscoveredAsync(route.Instance, ct).ConfigureAwait(false));
+            }
+            finally { _refreshGate.Release(); }
+        }
 
+        // Called with the refresh gate held and a record from the current discovery.
+        async Task<HostLink> ConnectDiscoveredAsync(InstanceRecord record, CancellationToken ct)
+        {
             HostLink link;
-            lock (_links) link = _links[route.Instance.Pid];
-            if (!link.IsConnected && !await link.ConnectAsync(ct).ConfigureAwait(false))
+            lock (_links) _links.TryGetValue(record.Pid, out link);
+            if (link == null || link.Record.Pipe != record.Pipe || link.Record.Token != record.Token)
+            {
+                link?.Dispose();
+                link = new HostLink(record, Events, Log);
+                lock (_links) _links[record.Pid] = link;
+            }
+            else link.UpdateRecord(record);
+
+            if (!link.IsConnected) await link.ConnectAsync(ct).ConfigureAwait(false);
+            return link;
+        }
+
+        static HostLink RequireConnection(HostLink link)
+        {
+            if (!link.IsConnected)
             {
                 // Read once: another call can connect the same link in the meantime.
                 var failure = link.LastFailure;
@@ -204,12 +222,8 @@ namespace VsDbgMcp.Shim.Session
                 return "Default cleared. Routing falls back to the working directory.";
             }
 
-            var links = await RefreshAsync(true, ct).ConfigureAwait(false);
-            var route = Router.SelectExplicit(links.Select(l => l.Record).ToList(), instance);
-            if (route == null || route.Outcome != RouteOutcome.Resolved)
-                throw new RoutingException(Router.Explain(route, Cwd));
-
-            _sticky = route.Instance.Id;
+            var link = await ResolvePinnedAsync(instance.Trim(), ct).ConfigureAwait(false);
+            _sticky = link.Id;
             return "Default instance is now " + _sticky + ".";
         }
 

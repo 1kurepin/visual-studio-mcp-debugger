@@ -145,5 +145,19 @@ namespace VsDbgMcp.Tests
             Assert.Empty(new InstanceStore(_dir).Discover());
             Assert.Empty(new InstanceStore(Path.Combine(_dir, "does-not-exist")).Discover());
         }
+
+        [Fact]
+        public void A_locked_record_remains_available_after_the_reader_retries()
+        {
+            var record = Sample(Process.GetCurrentProcess().Id);
+            WriteRecord(record);
+            var path = Path.Combine(_dir, Names.InstanceFilePrefix + record.Pid + Names.InstanceFileSuffix);
+            var store = new InstanceStore(_dir);
+
+            using (var held = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Delete))
+                Assert.Empty(store.Discover());
+
+            Assert.Equal(record.Pid, Assert.Single(store.Discover()).Pid);
+        }
     }
 }

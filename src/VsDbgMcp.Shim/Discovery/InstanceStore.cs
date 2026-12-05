@@ -44,11 +44,7 @@ namespace VsDbgMcp.Shim.Discovery
             foreach (var file in files)
             {
                 var record = Read(file);
-                if (record == null)
-                {
-                    TryDelete(file);
-                    continue;
-                }
+                if (record == null) continue;
 
                 if (!IsAlive(record.Pid))
                 {
@@ -67,7 +63,10 @@ namespace VsDbgMcp.Shim.Discovery
         {
             try
             {
-                var text = File.ReadAllText(file);
+                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                var text = reader.ReadToEnd();
                 if (string.IsNullOrWhiteSpace(text)) return null;
 
                 var record = JsonSerializer.Deserialize<InstanceRecord>(text, JsonOptions);
@@ -76,8 +75,8 @@ namespace VsDbgMcp.Shim.Discovery
             }
             catch
             {
-                // A half-written or corrupt file is treated as absent. The writer
-                // replaces atomically, so this should only happen after a crash.
+                // A failed read does not prove that the process is gone. Leave the
+                // pathname intact for the publisher and for the next discovery.
                 return null;
             }
         }

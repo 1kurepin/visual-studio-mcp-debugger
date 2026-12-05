@@ -61,7 +61,7 @@ namespace VsDbgMcp.Shim.Session
 
         const string RetryLater = "The instance may still be loading. Retry, or restart Visual Studio if it persists.";
 
-        public bool IsConnected => _rpc != null && !_rpc.IsDisposed && _pipe != null && _pipe.IsConnected;
+        public bool IsConnected => _connected && _rpc != null && !_rpc.IsDisposed && _pipe != null && _pipe.IsConnected;
 
         public string Id => Record.Id;
 
