@@ -185,14 +185,17 @@ namespace VsDbgMcp.Shim.Tools
         }
 
         [McpServerTool(Name = "go")]
-        [Description("Resume execution after a break (F5). Returns as soon as the debuggee is running again; call wait to find out where it stops next.")]
+        [Description("Resume execution after a break (F5). Pass expected from debug_state.execution to require the same stop and sole local process. Call wait for the next stop.")]
         public Task<string> Go(
             [Description("Instance id. Omit to use the default for this session.")] string instance = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            [Description("Optional exact execution object from debug_state. Requires the same Break and stopId.")] ExecutionIdentity expected = null)
             => On(instance, ct, async link =>
             {
-                Sessions.Events.MarkSeen(link.Id);
-                var result = await link.Debug.GoAsync(ct).ConfigureAwait(false);
+                if (expected == null) Sessions.Events.MarkSeen(link.Id);
+                var result = await (expected == null ? link.Debug.GoAsync(ct) :
+                    ExecuteGuardedAsync(link, "go", expected, ct)).ConfigureAwait(false);
+                if (expected != null && result.Ok) Sessions.Events.AcknowledgeObservedStop(link.Id, expected.StopId);
                 return Render.Op(result, "Running.");
             });
 
@@ -218,21 +221,25 @@ namespace VsDbgMcp.Shim.Tools
             });
 
         [McpServerTool(Name = "step")]
-        [Description("Step the debuggee: into a call (F11), over it (F10), or out of the current function (Shift+F11). Blocks until the step completes and reports the new location. Only works in break mode.")]
+        [Description("Step into, over, or out from Break. Pass expected from debug_state.execution for one step on the original stopped thread. Reports the next observed stop.")]
         public Task<string> Step(
             [Description("into, over, or out.")] string kind = "over",
             [Description("Repeat the step this many times.")] int count = 1,
             [Description("Instance id. Omit to use the default for this session.")] string instance = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            [Description("Optional exact execution object from debug_state. With expected, count must be 1.")] ExecutionIdentity expected = null)
             => On(instance, ct, async link =>
             {
                 var normalized = (kind ?? "over").Trim().ToLowerInvariant();
                 if (normalized != StepKind.Into && normalized != StepKind.Over && normalized != StepKind.Out)
                     return "kind must be into, over, or out.";
 
-                Sessions.Events.MarkSeen(link.Id);
-                var result = await link.Debug.StepAsync(normalized, Math.Max(1, count), ct).ConfigureAwait(false);
+                if (expected != null && count != 1) return Reply.Bad("Guarded step accepts count=1. Read the next stop before stepping again.");
+                if (expected == null) Sessions.Events.MarkSeen(link.Id);
+                var result = await (expected == null ? link.Debug.StepAsync(normalized, Math.Max(1, count), ct) :
+                    ExecuteGuardedAsync(link, "step", expected, ct, normalized)).ConfigureAwait(false);
                 if (!result.Ok) return Render.Op(result, null);
+                if (expected != null) Sessions.Events.AcknowledgeObservedStop(link.Id, expected.StopId);
 
                 var stop = await Sessions.Events.WaitAsync(link.Id, TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
                 if (stop != null) Sessions.Log.Delivered(stop);

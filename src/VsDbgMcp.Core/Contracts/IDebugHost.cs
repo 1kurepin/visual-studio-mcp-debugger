@@ -1,9 +1,39 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace VsDbgMcp.Contracts
 {
+    public interface IGuardedExecutionHost
+    {
+        Task<OpResult> ExecuteGuardedAsync(string command, ExecutionIdentity expected, string stepKind, CancellationToken ct = default);
+    }
+
+    public sealed class ExecutionIdentity
+    {
+        public string HostEpoch { get; set; }
+        public int Generation { get; set; }
+        public int Pid { get; set; }
+        public DateTimeOffset ProcessStartedUtc { get; set; }
+        public string Mode { get; set; }
+        public string StopId { get; set; }
+
+        public bool IsValid() =>
+            !string.IsNullOrEmpty(HostEpoch) && Generation > 0 && Pid > 0 && ProcessStartedUtc != default &&
+            Mode == DebugModes.Break && Guid.TryParseExact(StopId, "N", out _);
+
+        public bool Matches(ExecutionIdentity observed) => observed != null &&
+            HostEpoch == observed.HostEpoch && Generation == observed.Generation && Pid == observed.Pid &&
+            ProcessStartedUtc == observed.ProcessStartedUtc && Mode == observed.Mode && StopId == observed.StopId;
+    }
+
+    // The host creates one target per authenticated pipe. The caller cannot supply an owner ID.
+    public interface IThreadFreezeHost
+    {
+        Task<OpResult> SetThreadFreezeAsync(int pid, int generation, int thread, bool frozen, string stopId, CancellationToken ct = default);
+    }
+
     /// <summary>
     /// Everything about debugging, implemented inside Visual Studio and called over
     /// the pipe. Project-system agnostic: the debugger does not care how the process

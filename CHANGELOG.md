@@ -5,8 +5,10 @@
 - Preserve authenticated debugger connections while Visual Studio republishes its
   discovery record. Reconnect a dropped pinned connection through fresh discovery
   and authentication. A failed discovery read leaves the file available for retry.
-- Add `--profile managed` for the 28-tool C#/.NET catalog, with bounded frame reads
+- Add `--profile managed` for the compact C#/.NET catalog, with bounded frame reads
   and managed expansion on host contract 12.
+- Add connection-owned managed Freeze/Thaw, recovery after disconnect, and
+  stop-checked Go and Step on host contract 17. The managed catalog now has 29 tools.
 
 ## 0.10.13
 

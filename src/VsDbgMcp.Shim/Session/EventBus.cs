@@ -427,6 +427,23 @@ namespace VsDbgMcp.Shim.Session
             }
         }
 
+        /// <summary>Retire only the accepted stop and older stops of the same IDE.</summary>
+        public void AcknowledgeObservedStop(string instanceId, string stopId)
+        {
+            if (stopId == null) return;
+            lock (_gate)
+            {
+                var stop = _buffer.LastOrDefault(e => Matches(instanceId, e.InstanceId) && e.StopId == stopId);
+                if (stop != null)
+                {
+                    foreach (var older in _buffer.Where(e => e.Seq <= stop.Seq && Matches(instanceId, e.InstanceId)).ToArray())
+                        _buffer.Remove(older);
+                }
+                if (_stoppedAt.TryGetValue(instanceId, out var current) && current.StopId == stopId)
+                    _stoppedAt.Remove(instanceId);
+            }
+        }
+
         /// <summary>
         /// Told what mode an instance's debugger is in, every time it changes.
         ///

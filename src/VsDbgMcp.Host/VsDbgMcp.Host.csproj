@@ -87,6 +87,11 @@
     <Compile Include="..\VsDbgMcp.Core\RetentionPolicy.cs" Link="Core\RetentionPolicy.cs" />
     <Compile Include="..\VsDbgMcp.Core\ProfileArtifacts.cs" Link="Core\ProfileArtifacts.cs" />
     <Compile Include="DebugHost.Operations.cs" />
+    <Compile Include="DebugHost.ExecutionGuard.cs" />
+    <Compile Include="DebugHost.ThreadFreeze.cs" />
+    <Compile Include="DebugStateQueries.cs" />
+    <Compile Include="ManagedThreadSuspension.cs" />
+    <Compile Include="ThreadFreezeLeases.cs" />
     <Compile Include="DebugHost.Profiling.cs" />
     <Compile Include="..\VsDbgMcp.Core\OperationRegistry.cs" Link="Core\OperationRegistry.cs" />
     <Compile Include="..\VsDbgMcp.Core\ShortId.cs" Link="Core\ShortId.cs" />
@@ -167,6 +172,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.Debugger.Engine" Version="17.8.1101801" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.13.2126">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

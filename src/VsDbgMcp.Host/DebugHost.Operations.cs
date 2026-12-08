@@ -55,8 +55,7 @@ namespace VsDbgMcp.Host
         }
 
         // No watches, expression evaluation, stack walking, or target pauses.
-        readonly object _observationGate = new object();
-        Task<StateObservation> _pendingObservation;
+        readonly DebugStateQueries _stateQueries = new DebugStateQueries();
         /// <summary>
         /// How long an observation waits for the UI thread. Shorter than the second the
         /// shim gives debug_state, so a UI thread that does not answer still leaves time
@@ -64,22 +63,18 @@ namespace VsDbgMcp.Host
         /// </summary>
         static readonly TimeSpan ObservationWait = TimeSpan.FromMilliseconds(700);
 
-        public async Task<StateObservation> ObserveAsync(CancellationToken ct = default)
-        {
-            Task<StateObservation> pending;
-            lock (_observationGate)
-            {
-                if (_pendingObservation == null || _pendingObservation.IsCompleted)
-                {
-                    _pendingObservation = Task.Run(() => ShellAsync(LiveObservation));
-                    // A timed-out observer must not leave an unobserved fault, or enqueue
-                    // another UI walk while the original request is still blocked.
-                    _ = _pendingObservation.ContinueWith(t => { var ignored = t.Exception; },
-                        CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                }
-                pending = _pendingObservation;
-            }
+        public Task<StateObservation> ObserveAsync(CancellationToken ct = default) => ObserveCoreAsync(false, null, ct);
 
+        public Task<StateObservation> ObserveDebugStateAsync(string freezeStopId, CancellationToken ct = default)
+        {
+            if (freezeStopId != null && !Guid.TryParseExact(freezeStopId, "N", out _))
+                throw new ArgumentException("Pass the original stopId from wait.");
+            return ObserveCoreAsync(true, freezeStopId, ct);
+        }
+
+        async Task<StateObservation> ObserveCoreAsync(bool detailed, string stopId, CancellationToken ct)
+        {
+            var pending = _stateQueries.ReadAsync(() => ShellAsync(() => LiveObservation(detailed, stopId)), detailed, stopId);
             if (await Task.WhenAny(pending, Task.Delay(ObservationWait, ct)).ConfigureAwait(false) == pending)
                 return await pending.ConfigureAwait(false);
 
@@ -88,18 +83,27 @@ namespace VsDbgMcp.Host
                 Dialog = _dialog.OpenTitle(), Error = "Visual Studio's UI thread did not answer within " +
                     (int)ObservationWait.TotalMilliseconds + " ms; only the open dialog, if any, was read." };
         }
-        StateObservation LiveObservation()
+        StateObservation LiveObservation(bool detailed = false, string stopId = null)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             var observation = new StateObservation { TimestampUtc = DateTime.UtcNow, SessionGeneration = _sessionGeneration,
                 LastTransition = _lastTransition, ActiveProfile = _activeProfile == null ? null : HostOperations.Copy(_activeProfile),
                 LastProfile = _lastProfile == null ? null : HostOperations.Copy(_lastProfile), Dialog = _dialog.OpenTitle() };
+            if (detailed) observation.ThreadFreezes = _threadFreezes.Snapshot(stopId);
             try
             {
+                var stop = Volatile.Read(ref _freezeStop);
                 var mode = _dte.Debugger.CurrentMode;
                 observation.Mode = mode == dbgDebugMode.dbgRunMode ? "run" : mode == dbgDebugMode.dbgBreakMode ? "break" : "design";
                 observation.Processes = DebuggedProcesses();
                 observation.EvidenceSource = "live DTE debugger mode and registered processes";
+                if (detailed && observation.Dialog == null)
+                {
+                    var execution = ReadExecutionIdentity(observation.Mode, observation.Processes, stop);
+                    if (execution != null && _dte.Debugger.CurrentMode == mode && ReferenceEquals(stop, Volatile.Read(ref _freezeStop)) &&
+                        observation.SessionGeneration == _sessionGeneration)
+                        observation.Execution = execution;
+                }
             }
             catch (Exception ex) { observation.Mode = "unknown"; observation.Error = ex.Message; }
             try { observation.BuildBusy = _package.ObserveBuildBusy(); }

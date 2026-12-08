@@ -238,6 +238,8 @@ namespace VsDbgMcp.Shim
             }
             sb.AppendLine();
 
+            if (e.StopId != null) sb.Append("stopId ").AppendLine(e.StopId);
+
             if (e.Frame != null)
             {
                 sb.Append("thread ").Append(e.ThreadId).Append("  ").Append(e.Frame.Function ?? "(unknown)");
@@ -301,7 +303,7 @@ namespace VsDbgMcp.Shim
             return sb.ToString().TrimEnd();
         }
 
-        public static string Threads(IReadOnlyList<ThreadSummary> threads)
+        public static string Threads(IReadOnlyList<ThreadSummary> threads, bool managed = false)
         {
             if (threads == null || threads.Count == 0) return "No threads. The debugger is not in break mode.";
 
@@ -334,8 +336,10 @@ namespace VsDbgMcp.Shim
 
                 foreach (var group in groups)
                 {
-                    var ids = group.Select(t =>
-                        (t.IsCurrent ? "*" : "") + t.Id + (t.IsFrozen ? "(frozen)" : "")).ToList();
+                    var ids = group.OrderByDescending(t => managed && t.ManagedHold != null).Select(t =>
+                        (t.IsCurrent ? "*" : "") + t.Id +
+                        (managed && t.ManagedHold != null ? (t.ManagedHold == "confirmed" ? "(managed hold)" : "(managed hold " + t.ManagedHold + ")") : "") +
+                        (managed && t.SuspendCountObserved == false ? "(freeze state unavailable)" : t.IsFrozen ? "(frozen)" : "")).ToList();
 
                     sb.Append("  ").Append(group.Count()).Append(" x  ");
                     sb.AppendLine(string.Join(", ", ids.Take(12)) + (ids.Count > 12 ? ", ..." : ""));

@@ -728,7 +728,7 @@ namespace VsDbgMcp.Host
 
         // ---------------------------------------------------------------- threads
 
-        public Task<List<ThreadSummary>> ThreadsAsync(int frameDepth, string process, CancellationToken ct = default) => DebuggeeAsync(() =>
+        public Task<List<ThreadSummary>> ThreadsAsync(int frameDepth, string process, CancellationToken ct = default) => DebuggeeAsync(ReadManagedHolds, managedHolds =>
         {
             var summaries = new List<ThreadSummary>();
             var currentId = ThreadIdOf(CurrentThreadObject());
@@ -740,6 +740,9 @@ namespace VsDbgMcp.Host
 
                 var id = ThreadIdOf(thread);
                 thread.GetName(out var name);
+                var observedCount = ReadSuspendCount(thread);
+                var suspendCount = observedCount ?? (_suspended.TryGetValue(id, out var count) ? count : 0);
+                managedHolds.TryGetValue((identity.Pid, id), out var managedHold);
 
                 summaries.Add(new ThreadSummary
                 {
@@ -748,14 +751,16 @@ namespace VsDbgMcp.Host
                     ProcessName = identity.Name,
                     Pid = identity.Pid,
                     IsCurrent = id == currentId,
-                    IsFrozen = _suspended.TryGetValue(id, out var count) && count > 0,
-                    SuspendCount = _suspended.TryGetValue(id, out var c) ? (int)c : 0,
+                    ManagedHold = managedHold,
+                    IsFrozen = suspendCount > 0,
+                    SuspendCountObserved = observedCount.HasValue,
+                    SuspendCount = (int)suspendCount,
                     TopFrames = FrameReader.Frames(thread, frameDepth)
                 });
             }
 
             return summaries;
-        });
+        }, nameof(ThreadsAsync));
 
         public Task<List<Frame>> StackAsync(int? threadId, int count, CancellationToken ct = default) => DebuggeeAsync(() =>
         {
@@ -875,8 +880,9 @@ namespace VsDbgMcp.Host
             }).FileAndForget("vsdbgmcp/select");
         }
 
-        public Task<OpResult> FreezeAsync(int threadId, bool frozen, CancellationToken ct = default) => DebuggeeAsync(() =>
+        public Task<OpResult> FreezeAsync(int threadId, bool frozen, CancellationToken ct = default) => DebuggeeAsync(() => _threadFreezes.IsThreadOwned(_sessionGeneration, threadId), owned =>
         {
+            if (owned) return OpResult.Bad("This thread has a managed freeze. Release it from the owning managed connection.");
             var thread = AllThreads().FirstOrDefault(t => ThreadIdOf(t) == threadId);
             if (thread == null)
             {
@@ -897,7 +903,7 @@ namespace VsDbgMcp.Host
             {
                 return OpResult.Bad(ex.Message);
             }
-        });
+        }, nameof(FreezeAsync));
 
         // ---------------------------------------------------------------- evaluation
 

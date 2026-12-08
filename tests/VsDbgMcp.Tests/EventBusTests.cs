@@ -65,6 +65,18 @@ namespace VsDbgMcp.Tests
         }
 
         [Fact]
+        public async Task Acknowledging_a_guarded_resume_keeps_the_next_stop_and_other_ide_events()
+        {
+            var bus = new EventBus();
+            bus.Publish(new StopEvent { InstanceId = "Other#2", StopId = "other", Mode = DebugModes.Break });
+            bus.Publish(new StopEvent { InstanceId = "Engine#1", StopId = "old", Mode = DebugModes.Break });
+            bus.Publish(new StopEvent { InstanceId = "Engine#1", StopId = "new", Mode = DebugModes.Break });
+            bus.AcknowledgeObservedStop("Engine#1", "old");
+            Assert.Equal("other", (await bus.WaitAsync("Other#2", TimeSpan.FromMilliseconds(50), default)).StopId);
+            Assert.Equal("new", (await bus.WaitAsync("Engine#1", TimeSpan.FromMilliseconds(50), default)).StopId);
+        }
+
+        [Fact]
         public async Task Timing_out_returns_nothing_rather_than_failing()
         {
             var bus = new EventBus();

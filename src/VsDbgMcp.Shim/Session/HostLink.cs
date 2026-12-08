@@ -54,6 +54,8 @@ namespace VsDbgMcp.Shim.Session
         public IDebugHost Debug { get; private set; }
         public IOperationHost Operations { get; private set; }
         public IProfileHost Profiles { get; private set; }
+        public IThreadFreezeHost ThreadFreeze { get; private set; }
+        public IGuardedExecutionHost GuardedExecution { get; private set; }
         public IProjectSystem Project { get; private set; }
         public string HostVersion { get; private set; }
         /// <summary>Why the last attempt to connect failed; null once connected.</summary>
@@ -100,6 +102,8 @@ namespace VsDbgMcp.Shim.Session
                 Debug = _rpc.Attach<IDebugHost>();
                 Operations = _rpc.Attach<IOperationHost>();
                 Profiles = _rpc.Attach<IProfileHost>();
+                ThreadFreeze = _rpc.Attach<IThreadFreezeHost>();
+                GuardedExecution = _rpc.Attach<IGuardedExecutionHost>();
                 Project = _rpc.Attach<IProjectSystem>();
                 // Seed before callbacks can arrive. Reconnecting invalidates observations
                 // from the gap, even if the instance record still names the same PID.
@@ -171,6 +175,8 @@ namespace VsDbgMcp.Shim.Session
             Debug = null;
             Operations = null;
             Profiles = null;
+            ThreadFreeze = null;
+            GuardedExecution = null;
             Project = null;
         }
 

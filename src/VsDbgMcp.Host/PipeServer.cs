@@ -28,6 +28,7 @@ namespace VsDbgMcp.Host
         readonly IDebugHost _debug;
         readonly IProjectSystem _projects;
         readonly Action<string> _log;
+        readonly Func<(IThreadFreezeHost Host, Action Close)> _createThreadFreeze;
 
         readonly List<Connection> _connections = new List<Connection>();
 
@@ -43,21 +44,25 @@ namespace VsDbgMcp.Host
             public JsonRpc Rpc;
             public NamedPipeServerStream Stream;
             public IShimEvents Events;
+            public Action CloseThreadFreeze;
 
             public void Dispose()
             {
+                try { Interlocked.Exchange(ref CloseThreadFreeze, null)?.Invoke(); } catch { }
                 try { Rpc?.Dispose(); } catch { }
                 try { Stream?.Dispose(); } catch { }
             }
         }
 
-        public PipeServer(string pipeName, string token, IDebugHost debug, IProjectSystem projects, Action<string> log)
+        public PipeServer(string pipeName, string token, IDebugHost debug, IProjectSystem projects, Action<string> log,
+            Func<(IThreadFreezeHost Host, Action Close)> createThreadFreeze = null)
         {
             _pipeName = pipeName;
             _token = token;
             _debug = debug;
             _projects = projects;
             _log = log ?? (_ => { });
+            _createThreadFreeze = createThreadFreeze;
         }
 
         public int ConnectionCount
@@ -231,6 +236,13 @@ namespace VsDbgMcp.Host
             rpc.AddLocalRpcTarget<IProjectSystem>(_projects, new JsonRpcTargetOptions { AllowNonPublicInvocation = false });
             if (_debug is IOperationHost operations) rpc.AddLocalRpcTarget<IOperationHost>(operations, new JsonRpcTargetOptions { AllowNonPublicInvocation = false });
             if (_debug is IProfileHost profiles) rpc.AddLocalRpcTarget<IProfileHost>(profiles, new JsonRpcTargetOptions { AllowNonPublicInvocation = false });
+            if (_debug is IGuardedExecutionHost guarded) rpc.AddLocalRpcTarget<IGuardedExecutionHost>(guarded, new JsonRpcTargetOptions { AllowNonPublicInvocation = false });
+            if (_createThreadFreeze != null)
+            {
+                var freeze = _createThreadFreeze();
+                connection.CloseThreadFreeze = freeze.Close;
+                rpc.AddLocalRpcTarget<IThreadFreezeHost>(freeze.Host, new JsonRpcTargetOptions { AllowNonPublicInvocation = false });
+            }
             connection.Events = rpc.Attach<IShimEvents>();
 
             rpc.Disconnected += (_, __) => Remove(connection);

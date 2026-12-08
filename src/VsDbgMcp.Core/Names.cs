@@ -12,6 +12,7 @@ namespace VsDbgMcp
     {
         public const string Product = "vsdbgmcp";
         public const int ManagedInspectionContract = 12;
+        public const int ManagedFreezeContract = 17;
 
         /// <summary>
         /// Bumped when IDebugHost or IProjectSystem change shape.
@@ -30,8 +31,9 @@ namespace VsDbgMcp
         /// 10: operations completing and the solution changing are pushed to the shim.
         /// 11: the shim sends the instance token before JSON-RPC starts (PipeToken).
         /// 12: bounded managed frame reads and expansion without native fallback.
+        /// 17: connection-owned managed Freeze/Thaw, recovery state, and guarded Go/Step.
         /// </summary>
-        public const int ContractVersion = ManagedInspectionContract;
+        public const int ContractVersion = ManagedFreezeContract;
 
         public const string InstanceFilePrefix = "inst-";
         public const string InstanceFileSuffix = ".json";

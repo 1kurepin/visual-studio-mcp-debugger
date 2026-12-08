@@ -83,7 +83,7 @@ namespace VsDbgMcp.Host
             _debugHost = new DebugHost(this, _dte, _solution, _debugger, _eventSink, JoinableTaskFactory, Log);
             _projectSystem = new ProjectSystem(this, _dte, _solution, JoinableTaskFactory, Log, await GetServiceAsync(typeof(SVsSolutionBuildManager)) as IVsSolutionBuildManager2);
 
-            _server = new PipeServer(_pipeName, _token, _debugHost, _projectSystem, Log);
+            _server = new PipeServer(_pipeName, _token, _debugHost, _projectSystem, Log, _debugHost.CreateOwnedDebuggerConnection);
             _eventSink.StopOccurred += OnStopOccurred;
             _eventSink.OutputOccurred += OnOutputOccurred;
             _eventSink.ModuleLoaded += OnModuleLoaded;
@@ -259,6 +259,7 @@ namespace VsDbgMcp.Host
 
         void OnStopOccurred(Contracts.StopEvent stop)
         {
+            _debugHost?.RecordFreezeStop(stop);
             _debugHost?.FillWatches(stop);
             _server?.Broadcast(events => events.OnStopAsync(stop));
         }

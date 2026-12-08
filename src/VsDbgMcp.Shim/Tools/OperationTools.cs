@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.ComponentModel;
@@ -13,6 +14,11 @@ namespace VsDbgMcp.Shim.Tools
     public sealed class OperationTools : ToolBase
     {
         public OperationTools(SessionManager sessions) : base(sessions) { }
+
+        internal const string StopVerificationInput = "Pass the exact stopId from wait and pin the numeric Visual Studio instance.";
+
+        internal static bool IsStopVerificationRequest(string instance, string stopId) =>
+            ManagedInspectionTools.IsInstanceId(instance) && ManagedInspectionTools.IsStopId(stopId);
 
         [McpServerTool(Name = "operation_status", ReadOnly = true, UseStructuredContent = true)]
         [Description("After build, launch or bp_set returns an operationId, call this to get its outcome and suggested next tool call. Set waitSeconds to wait for progress. Status remains available when VS is busy; a live check adds at most one second. Never retries or cancels the command. Unknown outcomes require inspecting effects before a new attempt.")]
@@ -40,21 +46,73 @@ namespace VsDbgMcp.Shim.Tools
         }
 
         [McpServerTool(Name = "debug_state", ReadOnly = true, UseStructuredContent = true)]
-        [Description("Bounded, read-only debugger/process/profile snapshot without watches, stack inspection or expression evaluation. Answers while Visual Studio shows a dialog, and names it. A live process can outlive debugger detachment. Unknown fields do not establish absence.")]
-        public async Task<DebugStateResponse> Observe(string instance = null, CancellationToken ct = default)
+        [Description("Bounded, read-only debugger snapshot that can report an open dialog. Use waitForStopId to verify a stop from wait. Pass execution as expected to go or step. Check threadFreezes after a disconnect. Unknown fields do not establish absence.")]
+        public async Task<DebugStateResponse> Observe(string instance = null, CancellationToken ct = default,
+            [Description("Optionally filter threadFreezes by its original stopId.")] string stopId = null,
+            [Description("Verify the exact stopId from wait against live Break for the pinned numeric VS instance. Waits up to 3 seconds after connection. Use execution for that stop only when stopVerification is matched.")] string waitForStopId = null)
         {
+            if (stopId != null && !ManagedInspectionTools.IsStopId(stopId))
+                throw new ToolFailure("Pass the original stopId from wait.");
+            if (waitForStopId != null && !IsStopVerificationRequest(instance, waitForStopId))
+                throw new ToolFailure(StopVerificationInput);
             var link = await Sessions.ResolveAsync(instance, ct).ConfigureAwait(false);
-            return DebugStateResponse.From(await Snapshot(link, ct).ConfigureAwait(false));
+            var supportsDebugDetails = int.TryParse(link.HostVersion, out var version) && version >= Names.ManagedFreezeContract;
+            if (stopId != null && !supportsDebugDetails)
+                throw new ToolFailure("Targeted freeze recovery requires the matching VSIX.");
+            if (waitForStopId != null)
+            {
+                if (!supportsDebugDetails) throw new ToolFailure("Live stop verification requires the matching VSIX.");
+                return await VerifyStop(link, waitForStopId, stopId, ct).ConfigureAwait(false);
+            }
+            return DebugStateResponse.From(await Snapshot(link, ct, supportsDebugDetails, stopId).ConfigureAwait(false));
         }
 
-        internal static async Task<StateObservation> Snapshot(HostLink link, CancellationToken ct)
+        static async Task<DebugStateResponse> VerifyStop(HostLink link, string expected, string freezeStopId, CancellationToken ct)
+        {
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                var response = new DebugStateResponse { Mode = "unknown", TimestampUtc = DateTime.UtcNow, EvidenceSource = "no state returned" };
+                try
+                {
+                    while (true)
+                    {
+                        var observed = await Snapshot(link, deadline.Token, true, freezeStopId).ConfigureAwait(false);
+                        response = DebugStateResponse.From(observed);
+                        if (observed.Mode == DebugModes.Break && observed.Execution?.IsValid() == true &&
+                            observed.Execution.Generation == observed.SessionGeneration)
+                        {
+                            response.StopVerification = string.Equals(observed.Execution.StopId, expected, StringComparison.OrdinalIgnoreCase)
+                                ? "matched" : "different-stop";
+                            return response;
+                        }
+                        if (observed.Mode == DebugModes.Design)
+                        {
+                            response.StopVerification = "not-debugging";
+                            return response;
+                        }
+                        if (!link.IsConnected) break;
+                        await Task.Delay(150, deadline.Token).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                ct.ThrowIfCancellationRequested();
+                response.StopVerification = "not-observed";
+                return response;
+            }
+        }
+
+        internal static async Task<StateObservation> Snapshot(HostLink link, CancellationToken ct,
+            bool includeDebugDetails = false, string stopId = null)
         {
             using (var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 bounded.CancelAfter(1000);
                 try
                 {
-                    return await link.Operations.ObserveAsync(bounded.Token).WaitAsync(bounded.Token).ConfigureAwait(false);
+                    var query = includeDebugDetails ? link.Operations.ObserveDebugStateAsync(stopId, bounded.Token) :
+                        link.Operations.ObserveAsync(bounded.Token);
+                    return await query.WaitAsync(bounded.Token).ConfigureAwait(false);
                 }
                 catch (System.Exception ex) when (!ct.IsCancellationRequested)
                 {

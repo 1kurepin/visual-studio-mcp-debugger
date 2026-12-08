@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using ModelContextProtocol.Server;
@@ -16,6 +17,36 @@ namespace VsDbgMcp.Shim.Tools
         {
             _inspection = new InspectionTools(sessions);
             _breakpoints = new BreakpointTools(sessions);
+        }
+
+        internal const string FreezeIdentityMessage =
+            "Pass the numeric VS instance ID, positive pid, generation and thread, the original stopId from wait, and an explicit boolean frozen.";
+
+        internal static bool IsInstanceId(string instance) =>
+            int.TryParse(instance, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0;
+
+        internal static bool IsStopId(string stopId) => System.Guid.TryParseExact(stopId, "N", out _);
+
+        [McpServerTool(Name = "freeze")]
+        [Description("Freeze the thread at the observed stop (frozen=true), or thaw this connection's freeze (false). Use that stop's stopId from wait for both actions. Use debug_state(waitForStopId) to verify Break and the execution identity. Thaw at a synchronized Break. After disconnect, inspect debug_state(stopId) for owned cleanup.")]
+        public Task<string> Freeze(
+            [Description("Exact numeric Visual Studio instance ID as a string.")] string instance,
+            [Description("Debugged worker process ID.")] int pid,
+            [Description("Live debugger session generation from debug_state.")] int generation,
+            [Description("System thread ID from the stop returned by wait.")] int thread,
+            [Description("True to freeze at a stop, false to thaw a freeze owned by this connection.")] bool frozen,
+            [Description("Exact stopId from wait for the intended request. Use the same ID when thawing.")] string stopId,
+            CancellationToken ct = default)
+        {
+            if (!IsInstanceId(instance) || pid <= 0 || generation <= 0 || thread <= 0 || !IsStopId(stopId))
+                throw new ToolFailure(FreezeIdentityMessage);
+            return On(instance, ct, async link =>
+            {
+                if (!int.TryParse(link.HostVersion, out var version) || version < Names.ManagedFreezeContract)
+                    return Reply.Bad("Managed Freeze/Thaw requires the matching VSIX. Install it and restart the intended IDE.");
+                var result = await link.ThreadFreeze.SetThreadFreezeAsync(pid, generation, thread, frozen, stopId, ct).ConfigureAwait(false);
+                return Render.Op(result, frozen ? "Frozen." : "Thawed.");
+            }, "pid=" + pid + " generation=" + generation + " thread=" + thread + " frozen=" + frozen);
         }
 
         [McpServerTool(Name = "eval")]

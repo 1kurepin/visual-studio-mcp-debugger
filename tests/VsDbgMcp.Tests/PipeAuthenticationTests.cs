@@ -29,10 +29,27 @@ namespace VsDbgMcp.Tests
         readonly FakeHost _target;
         readonly PipeServer _server;
 
+        readonly System.Collections.Concurrent.ConcurrentQueue<ThreadFreezeProbe> _freezeConnections =
+            new System.Collections.Concurrent.ConcurrentQueue<ThreadFreezeProbe>();
+
+        sealed class ThreadFreezeProbe : IThreadFreezeHost
+        {
+            public readonly TaskCompletionSource<bool> Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task<OpResult> SetThreadFreezeAsync(int pid, int generation, int thread, bool frozen, string stopId, CancellationToken ct = default)
+                => Task.FromResult(OpResult.Good(pid + "/" + generation + "/" + thread + "/" + frozen));
+
+        }
+
         public PipeAuthenticationTests()
         {
             _target = new FakeHost(_pipe, Token);
-            _server = new PipeServer(_pipe, Token, _target, _target, null);
+            _server = new PipeServer(_pipe, Token, _target, _target, null, () =>
+            {
+                var connection = new ThreadFreezeProbe();
+                _freezeConnections.Enqueue(connection);
+                return (connection, () => connection.Closed.TrySetResult(true));
+            });
             _server.Start();
         }
 
@@ -81,6 +98,22 @@ namespace VsDbgMcp.Tests
                 Assert.NotNull(status);
                 Assert.Equal(1, _server.ConnectionCount);
             }
+        }
+
+        [Fact]
+        public async Task Disconnect_notifies_only_its_authenticated_thread_freeze_target()
+        {
+            using var first = Link(Record(Token));
+            using var second = Link(Record(Token));
+            Assert.True(await first.ConnectAsync(default));
+            Assert.True(await second.ConnectAsync(default));
+            Assert.True(_freezeConnections.TryDequeue(out var firstTarget));
+            Assert.True(_freezeConnections.TryDequeue(out var secondTarget));
+            Assert.Equal("42/7/314/True", (await first.ThreadFreeze.SetThreadFreezeAsync(42, 7, 314, true, "fixture-stop")).Message);
+            first.Dispose();
+            await firstTarget.Closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(secondTarget.Closed.Task.IsCompleted);
+            Assert.Equal("42/7/315/False", (await second.ThreadFreeze.SetThreadFreezeAsync(42, 7, 315, false, null)).Message);
         }
 
         [Fact]

@@ -4,10 +4,11 @@ Connect an AI coding agent to the Visual Studio debugger over MCP. Set breakpoin
 
 ## Changes in this fork
 
-- **Compact C#/.NET profile.** Start the shim with `--profile managed` to expose 28 tools for day-to-day .NET debugging. Use `frame` for bounded reads of arguments and locals, and `expand` to inspect a value on demand.
+- **Compact C#/.NET profile.** Start the shim with `--profile managed` to expose 29 tools for day-to-day .NET debugging. Use `frame` for bounded reads of arguments and locals, and `expand` to inspect a value on demand.
 - **Connection recovery.** The shim keeps its authenticated pipe while Visual Studio republishes its discovery record. If the pipe drops, the next call can reconnect to the same selected instance when it is discoverable again. Check the debugger state or a known operation ID before retrying an interrupted action.
+- **Managed Freeze/Thaw.** Hold a stopped .NET thread while other threads continue. The host can release that client's hold at the next synchronized break after a disconnect. [Managed Freeze/Thaw guide](docs/managed-freeze.md)
 
-See the [two-commit diff against upstream v0.10.13](https://github.com/1kurepin/visual-studio-mcp-debugger/compare/e29625ec064bdcb16b21fe58964d0ce60aab3e62...18efd472ee32f3148ad9745eee9845d60e22a1a9) and the [ReSharper regression checklist](tests/live/resharper.md) for the earlier OLE command-routing fix.
+See the [initial profile and reconnect diff](https://github.com/1kurepin/visual-studio-mcp-debugger/compare/e29625ec064bdcb16b21fe58964d0ce60aab3e62...18efd472ee32f3148ad9745eee9845d60e22a1a9) and the [ReSharper regression checklist](tests/live/resharper.md) for the earlier OLE command-routing fix.
 
 ## Install
 

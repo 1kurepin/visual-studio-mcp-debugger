@@ -93,12 +93,17 @@ namespace VsDbgMcp.Shim.Tools
         public ProfileResponse ActiveProfile { get; set; }
         public ProfileResponse LastProfile { get; set; }
 
+        public ThreadFreezeSnapshot ThreadFreezes { get; set; }
+        public ExecutionIdentity Execution { get; set; }
+        public string StopVerification { get; set; }
+
         public static DebugStateResponse From(StateObservation state) => new DebugStateResponse
         {
             Mode = state.Mode, TimestampUtc = state.TimestampUtc, EvidenceSource = state.EvidenceSource,
             Error = state.Error, BuildBusy = state.BuildBusy, Dialog = state.Dialog, SessionGeneration = state.SessionGeneration,
             Processes = state.Processes, LastTransition = state.LastTransition,
-            ActiveProfile = ProfileResponse.From(state.ActiveProfile), LastProfile = ProfileResponse.From(state.LastProfile)
+            ActiveProfile = ProfileResponse.From(state.ActiveProfile), LastProfile = ProfileResponse.From(state.LastProfile),
+            ThreadFreezes = state.ThreadFreezes, Execution = state.Execution
         };
     }
 }

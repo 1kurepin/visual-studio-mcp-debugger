@@ -30,6 +30,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\VsDbgMcp.Host\DebugStateQueries.cs" Link="Host\DebugStateQueries.cs" />
+    <Compile Include="..\..\src\VsDbgMcp.Host\ManagedThreadSuspension.cs" Link="Host\ManagedThreadSuspension.cs" />
+    <Compile Include="..\..\src\VsDbgMcp.Host\ThreadFreezeLeases.cs" Link="Host\ThreadFreezeLeases.cs" />
     <Compile Include="..\..\src\VsDbgMcp.Host\DebugHost.Profiling.cs" Link="Host\DebugHost.Profiling.cs" />
     <Compile Include="..\..\src\VsDbgMcp.Host\Profiler.cs" Link="Host\Profiler.cs" />
     <Compile Include="..\..\src\VsDbgMcp.Host\ShimStaging.cs" Link="Host\ShimStaging.cs" />

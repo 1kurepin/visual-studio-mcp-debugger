@@ -8,6 +8,10 @@ Studio windows can be driven from one agent session.
 
 ## What it is for
 
+**Managed Freeze/Thaw (unreleased fork build).** Hold a stopped .NET thread
+while the other threads continue. The matching host can release an abandoned
+hold when Visual Studio next reaches a synchronized break.
+
 **Waiting works.** `wait` blocks on the debugger's own events and reports *why* execution
 stopped — which breakpoint, which exception, a step completing, the process exiting. It
 can also wait for a module to load, for a Debug-pane line matching a pattern, or for the
@@ -159,7 +163,7 @@ happens, and can stop them all.
 profiling, evidence, debuggee I/O, and build.
 
 Source builds that include the managed profile can start the shim with `--profile managed`
-for a 28-tool C#/.NET catalog. The two managed frame and expansion calls require the
+for a 29-tool C#/.NET catalog. The two managed frame and expansion calls require the
 matching Visual Studio extension.
 
 Worth knowing about:

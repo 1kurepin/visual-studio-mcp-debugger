@@ -24,6 +24,16 @@ namespace VsDbgMcp.Shim.Tools
 
         protected SessionManager Sessions { get; }
 
+        protected static Task<OpResult> ExecuteGuardedAsync(HostLink link, string command, ExecutionIdentity expected,
+            CancellationToken ct, string stepKind = null)
+        {
+            if (!expected.IsValid())
+                return Task.FromResult(OpResult.Bad("Pass the complete execution identity from debug_state."));
+            if (!int.TryParse(link.HostVersion, out var version) || version < Names.ManagedFreezeContract)
+                return Task.FromResult(OpResult.Bad("Guarded execution requires the matching VSIX."));
+            return link.GuardedExecution.ExecuteGuardedAsync(command, expected, stepKind, ct);
+        }
+
         /// <summary>
         /// Resolves the instance, runs the call, and turns every failure into text the
         /// agent can act on. Routing problems already carry their own fix, so they are

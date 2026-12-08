@@ -49,6 +49,8 @@ namespace VsDbgMcp.Contracts
     /// <summary>Why execution stopped. The whole point of wait().</summary>
     public sealed class StopEvent
     {
+        public string StopId { get; set; }
+
         /// <summary>Monotonic per instance, so a waiter can ask for anything newer than N.</summary>
         public long Seq { get; set; }
         public string InstanceId { get; set; }
@@ -192,7 +194,9 @@ namespace VsDbgMcp.Contracts
         public string ProcessName { get; set; }
         public int Pid { get; set; }
         public bool IsCurrent { get; set; }
+        public string ManagedHold { get; set; }
         public bool IsFrozen { get; set; }
+        public bool? SuspendCountObserved { get; set; }
         public int SuspendCount { get; set; }
         public List<Frame> TopFrames { get; set; }
     }

@@ -14,6 +14,7 @@ namespace VsDbgMcp.Host
     struct DebugServer
     {
         public bool IsRemote;
+        public bool IsLocal;
         public string Machine;
         public string Transport;
 
@@ -31,7 +32,9 @@ namespace VsDbgMcp.Host
             // QueryIsLocal answers through the HRESULT itself: S_OK for this machine,
             // S_FALSE for another one. Anything else is the question going unanswered,
             // and an unanswered question must not come out as "remote".
-            if (core3.QueryIsLocal() != VSConstants.S_FALSE) return server;
+            var locality = core3.QueryIsLocal();
+            server.IsLocal = locality == VSConstants.S_OK;
+            if (locality != VSConstants.S_FALSE) return server;
 
             server.IsRemote = true;
 

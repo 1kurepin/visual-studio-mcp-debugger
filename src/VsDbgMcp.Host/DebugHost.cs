@@ -85,6 +85,7 @@ namespace VsDbgMcp.Host
 
             ThreadHelper.ThrowIfNotOnUIThread();
             _dialog = ShellDialog.OfCurrentThread();
+            _threadFreezes = new ThreadFreezeLeases(QueueFreezeRecovery);
         }
 
         /// <summary>Whether Visual Studio is showing a modal dialog, which blocks every command.</summary>
@@ -169,12 +170,22 @@ namespace VsDbgMcp.Host
                 }
             }
 
+            // Run notifications can trail a new engine stop. Retire only a stop that
+            // was still current before asking the shell, whose COM calls can reenter.
+            if (mode != DebugModes.Break)
+            {
+                var stop = Volatile.Read(ref _freezeStop);
+                if (mode == DebugModes.Design || !ThreadHelper.CheckAccess() || ShellMode() != DebugModes.Break)
+                    Interlocked.CompareExchange(ref _freezeStop, null, stop);
+            }
+
             // Scratch blocks are addresses in the debuggee, and the debuggee is what has
             // just gone. Keeping the list would offer memory in a process that no longer
             // exists, and freeing it later would free somebody else's.
             if (mode == DebugModes.Design)
             {
                 lock (_scratch) _scratch.Clear();
+                _threadFreezes.EndSession();
 
                 // The process being sampled has gone, so whatever was gathered describes
                 // something that no longer exists and nobody is going to ask for.
@@ -185,6 +196,7 @@ namespace VsDbgMcp.Host
             _lastTransition = new Intervention { Kind = "mode:" + mode, TimestampUtc = DateTime.UtcNow, SessionGeneration = _sessionGeneration };
             Mark("mode:" + mode);
             _reportedMode = mode;
+            if (mode == DebugModes.Break) QueueFreezeRecovery();
             TaskCompletionSource<string> waiter;
             List<TaskCompletionSource<bool>> ended = null;
             lock (_modeGate)
@@ -276,7 +288,7 @@ namespace VsDbgMcp.Host
         /// Every tool passes through here or there, which makes them the place that can
         /// record what the agent did and the place that can refuse to let it.
         /// </summary>
-        async Task<T> UIAsync<T>(Func<T> body, [CallerMemberName] string caller = null)
+        async Task<T> UIAsync<T>(Func<T> body, [CallerMemberName] string caller = null, bool armFocus = true)
         {
             if (Activity.Paused) throw new InvalidOperationException(Activity.PausedMessage);
 
@@ -285,7 +297,7 @@ namespace VsDbgMcp.Host
             return await UntilDialogAsync(async () =>
             {
                 await _jtf.SwitchToMainThreadAsync();
-                Begin(caller);
+                Begin(caller, armFocus);
                 return body();
             }, tool).ConfigureAwait(false);
         }
@@ -404,7 +416,7 @@ namespace VsDbgMcp.Host
             return body();
         }
 
-        void Begin(string caller)
+        void Begin(string caller, bool armFocus = true)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
 
@@ -413,7 +425,7 @@ namespace VsDbgMcp.Host
             // call would leave the guard primed to fire on a stop the person at the
             // keyboard caused, taking focus away from them mid-step.
             var tool = Name(caller);
-            if (ResumesExecution.Contains(tool)) FocusGuard.Arm();
+            if (armFocus && ResumesExecution.Contains(tool)) FocusGuard.Arm();
 
             // Not recorded here: the shim reports the call once it has the reply, which is
             // the only place the text the agent was given exists. Recording here as well
@@ -899,7 +911,8 @@ namespace VsDbgMcp.Host
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             if (CurrentMode == DebugModes.Design) return OpResult.Bad("Not debugging. Use launch or attach first.");
-            return Try(() => _dte.Debugger.Go(false), "Running.");
+            var holds = ConfirmManagedHolds();
+            return holds.Ok ? Try(() => _dte.Debugger.Go(false), "Running.") : holds;
         });
 
         public Task<OpResult> PauseAsync(CancellationToken ct = default) => UIOpAsync(() =>
@@ -914,17 +927,12 @@ namespace VsDbgMcp.Host
             ThreadHelper.ThrowIfNotOnUIThread();
             if (CurrentMode != DebugModes.Break) return OpResult.Bad("Stepping needs break mode. Current mode: " + CurrentMode + ".");
 
+            var holds = ConfirmManagedHolds(count <= 1);
+            if (!holds.Ok) return holds;
             return Try(() =>
             {
                 for (var i = 0; i < Math.Max(1, count); i++)
-                {
-                    switch (kind)
-                    {
-                        case StepKind.Into: _dte.Debugger.StepInto(false); break;
-                        case StepKind.Out: _dte.Debugger.StepOut(false); break;
-                        default: _dte.Debugger.StepOver(false); break;
-                    }
-                }
+                    IssueStep(kind);
             }, "Stepping.");
         });
 
@@ -933,7 +941,8 @@ namespace VsDbgMcp.Host
             ThreadHelper.ThrowIfNotOnUIThread();
             var moved = MoveCaret(file, line);
             if (!moved.Ok) return moved;
-            return Try(() => _dte.Debugger.RunToCursor(false), "Running to " + line + ".");
+            var holds = ConfirmManagedHolds();
+            return holds.Ok ? Try(() => _dte.Debugger.RunToCursor(false), "Running to " + line + ".") : holds;
         });
 
         public Task<OpResult> SetNextAsync(string file, int line, CancellationToken ct = default) => UIOpAsync(() =>

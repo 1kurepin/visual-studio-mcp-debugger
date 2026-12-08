@@ -14,7 +14,11 @@ namespace VsDbgMcp.Shim.Tools
     [McpServerToolType]
     public sealed class InspectionTools : ToolBase
     {
-        public InspectionTools(SessionManager sessions) : base(sessions) { }
+        readonly bool _managed;
+
+        public InspectionTools(SessionManager sessions) : this(sessions, false) { }
+
+        internal InspectionTools(SessionManager sessions, bool managed) : base(sessions) { _managed = managed; }
 
         [McpServerTool(Name = "threads", ReadOnly = true)]
         [Description("Every thread in the debug session with the top of its stack, split by process and grouped so threads sitting in the same place collapse into one row. A deadlock or a stalled worker pool is visible in this one call. When a session holds several processes - a launcher and what it starts, a host and its workers - this is where you find the thread ids of the other ones. Only works in break mode.")]
@@ -27,7 +31,7 @@ namespace VsDbgMcp.Shim.Tools
             {
                 var list = await link.Debug.ThreadsAsync(Math.Max(1, Math.Min(depth, 20)), process, ct)
                     .ConfigureAwait(false);
-                return Render.Threads(list);
+                return Render.Threads(list, _managed);
             }, process);
 
         [McpServerTool(Name = "stack", ReadOnly = true)]

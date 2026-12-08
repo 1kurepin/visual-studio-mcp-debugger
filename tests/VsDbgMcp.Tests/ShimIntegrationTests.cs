@@ -435,6 +435,115 @@ namespace VsDbgMcp.Tests
         }
 
         [Fact]
+        public async Task Freeze_recovery_queries_filter_exact_stop_through_the_host_pipe()
+        {
+            var stop = Guid.NewGuid().ToString("N");
+            _host.FreezeStatus = new ThreadFreezeStatus
+            {
+                StopId = stop, State = "awaiting-break", Generation = 7, Pid = 42, Thread = 314
+            };
+            var tools = new OperationTools(_sessions);
+            var row = Assert.Single((await tools.Observe(stopId: stop)).ThreadFreezes.Active);
+            Assert.Equal((stop, "awaiting-break", 7, 42, 314), (row.StopId, row.State, row.Generation, row.Pid, row.Thread));
+            Assert.Empty((await tools.Observe(stopId: Guid.NewGuid().ToString("N"))).ThreadFreezes.Active);
+        }
+
+        [Fact]
+        public async Task An_older_host_returns_mode_without_claiming_an_empty_recovery_history()
+        {
+            _host.HostContract = 13;
+            var tools = new OperationTools(_sessions);
+            var state = await tools.Observe();
+            Assert.Equal("run", state.Mode);
+            Assert.Null(state.ThreadFreezes);
+            var failure = await Assert.ThrowsAsync<ToolFailure>(() => tools.Observe(stopId: Guid.NewGuid().ToString("N")));
+            Assert.Contains("matching VSIX", failure.Message);
+        }
+
+        [Fact]
+        public async Task Live_stop_verification_reconciles_unavailable_state_to_the_exact_stop()
+        {
+            var stop = Guid.NewGuid().ToString("N");
+            _host.ScriptedDebugStates.Enqueue(new StateObservation { Mode = "unknown", Error = "State query unavailable" });
+            _host.ScriptedDebugStates.Enqueue(new StateObservation { Mode = DebugModes.Run });
+            _host.CurrentExecution = new ExecutionIdentity
+            {
+                HostEpoch = "host42", Generation = 7, Pid = 314, Mode = DebugModes.Break,
+                ProcessStartedUtc = DateTimeOffset.UtcNow, StopId = stop
+            };
+            var tools = new OperationTools(_sessions);
+            var instance = Environment.ProcessId.ToString();
+            var response = await tools.Observe(instance, waitForStopId: stop);
+            Assert.Equal("matched", response.StopVerification);
+            Assert.Equal(stop, response.Execution.StopId);
+            response = await tools.Observe(instance, waitForStopId: Guid.NewGuid().ToString("N"));
+            Assert.Equal("different-stop", response.StopVerification);
+            Assert.Equal(stop, response.Execution.StopId);
+            Assert.Null((await tools.Observe(instance)).StopVerification);
+        }
+
+        [Fact]
+        public async Task Live_stop_verification_reports_design_and_bounds_unconfirmed_run()
+        {
+            var tools = new OperationTools(_sessions);
+            var instance = Environment.ProcessId.ToString();
+            var stop = Guid.NewGuid().ToString("N");
+            _host.ScriptedDebugStates.Enqueue(new StateObservation { Mode = DebugModes.Design });
+            Assert.Equal("not-debugging", (await tools.Observe(instance, waitForStopId: stop)).StopVerification);
+            var pending = await tools.Observe(instance, waitForStopId: stop).WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.Equal("not-observed", pending.StopVerification);
+            Assert.Equal(DebugModes.Run, pending.Mode);
+            Assert.Null(pending.Execution);
+            using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tools.Observe(instance, cancel.Token, waitForStopId: stop));
+        }
+
+        [Fact]
+        public async Task Live_stop_verification_requires_a_pinned_instance_and_an_execution_capable_host()
+        {
+            var tools = new OperationTools(_sessions);
+            var stop = Guid.NewGuid().ToString("N");
+            Assert.Contains("pin the numeric", (await Assert.ThrowsAsync<ToolFailure>(() => tools.Observe(waitForStopId: stop))).Message);
+            _host.HostContract = 14;
+            var refused = await Assert.ThrowsAsync<ToolFailure>(() => tools.Observe(Environment.ProcessId.ToString(), waitForStopId: stop));
+            Assert.Contains("matching VSIX", refused.Message);
+        }
+
+        [Fact]
+        public async Task A_guarded_command_round_trips_the_host_identity_and_refuses_a_later_stop()
+        {
+            _host.CurrentExecution = new ExecutionIdentity
+            {
+                HostEpoch = "host42", Generation = 7, Pid = 314, Mode = DebugModes.Break,
+                ProcessStartedUtc = DateTimeOffset.UtcNow, StopId = Guid.NewGuid().ToString("N")
+            };
+            var snapshot = await new OperationTools(_sessions).Observe();
+            var execution = new ExecutionTools(_sessions);
+            Assert.Contains("Guarded go", await execution.Go(expected: snapshot.Execution));
+            _host.CurrentExecution.StopId = Guid.NewGuid().ToString("N");
+            _host.RaiseStop(new StopEvent { StopId = _host.CurrentExecution.StopId, Mode = DebugModes.Break, Reason = StopReason.Breakpoint });
+            Assert.Contains("identity changed", await Failure.Text(execution.Go(expected: snapshot.Execution)));
+            var later = await _sessions.Events.WaitAsync(null, TimeSpan.FromSeconds(1), default);
+            Assert.Equal(_host.CurrentExecution.StopId, later?.StopId);
+            Assert.Contains("count=1", await Failure.Text(execution.Step(count: 2, expected: snapshot.Execution)));
+            Assert.DoesNotContain(nameof(IDebugHost.GoAsync), _host.Calls);
+        }
+
+        [Fact]
+        public async Task A_guarded_command_cannot_fall_back_to_legacy_dispatch_on_an_old_host()
+        {
+            _host.HostContract = 14;
+            var stop = new ExecutionIdentity
+            {
+                HostEpoch = "host42", Generation = 7, Pid = 314, Mode = DebugModes.Break,
+                ProcessStartedUtc = DateTimeOffset.UtcNow, StopId = Guid.NewGuid().ToString("N")
+            };
+            Assert.Contains("matching VSIX", await Failure.Text(new ExecutionTools(_sessions).Go(expected: stop)));
+            Assert.DoesNotContain(nameof(IDebugHost.GoAsync), _host.Calls);
+            Assert.DoesNotContain("ExecuteGuardedAsync:go", _host.Calls);
+        }
+
+        [Fact]
         public async Task Build_answers_with_errors_rather_than_a_log()
         {
             var text = await new BuildTools(_sessions).Build("build", null, null, null, null, CancellationToken.None);

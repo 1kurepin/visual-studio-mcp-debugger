@@ -17,10 +17,31 @@ namespace VsDbgMcp.Contracts
         Task<OperationInfo> OperationStatusAsync(string id, int waitSeconds, CancellationToken ct = default);
         Task<List<OperationInfo>> OperationsAsync(CancellationToken ct = default);
         Task<StateObservation> ObserveAsync(CancellationToken ct = default);
+        Task<StateObservation> ObserveDebugStateAsync(string freezeStopId, CancellationToken ct = default);
+    }
+
+    public sealed class ThreadFreezeSnapshot
+    {
+        public int ActiveCount { get; set; }
+        public bool HistoryTruncated { get; set; }
+        public List<ThreadFreezeStatus> Active { get; set; }
+        public List<ThreadFreezeStatus> Recent { get; set; }
+    }
+
+    public sealed class ThreadFreezeStatus
+    {
+        public int Generation { get; set; }
+        public int Pid { get; set; }
+        public int Thread { get; set; }
+        public string StopId { get; set; }
+        public string State { get; set; }
+        public uint? RemainingSuspendCount { get; set; }
     }
 
     public sealed class StateObservation
     {
+        public ThreadFreezeSnapshot ThreadFreezes { get; set; }
+        public ExecutionIdentity Execution { get; set; }
         public string Mode { get; set; }
         public DateTime TimestampUtc { get; set; }
         public string EvidenceSource { get; set; }

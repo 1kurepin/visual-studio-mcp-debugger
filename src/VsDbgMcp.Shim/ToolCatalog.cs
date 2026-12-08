@@ -20,7 +20,7 @@ namespace VsDbgMcp.Shim
         static readonly HashSet<string> ManagedNames = new HashSet<string>(StringComparer.Ordinal)
         {
             "instances", "use", "status", "debug_state", "attach", "detach", "pause", "go", "step", "wait",
-            "bp_set", "bp_list", "bp_remove", "bp_enable", "trace_read", "stack", "select", "threads",
+            "bp_set", "bp_list", "bp_remove", "bp_enable", "trace_read", "stack", "select", "threads", "freeze",
             "eval", "vars", "frame", "expand", "watch_set", "modules", "symbols", "output",
             "operation_status", "operations"
         };
@@ -45,7 +45,7 @@ namespace VsDbgMcp.Shim
 
             foreach (var type in FullTypes)
             {
-                var target = Activator.CreateInstance(type, sessions);
+                var target = type == typeof(InspectionTools) ? new InspectionTools(sessions, managed: true) : Activator.CreateInstance(type, sessions);
                 foreach (var method in type.GetMethods())
                 {
                     var name = method.GetCustomAttribute<McpServerToolAttribute>()?.Name;

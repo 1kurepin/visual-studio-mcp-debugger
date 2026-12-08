@@ -21,10 +21,16 @@ namespace VsDbgMcp.Tests
 
             Assert.Equal(60, standardTools.GetArrayLength());
             Assert.Equal(standardTools.GetRawText(), fullTools.GetRawText());
-            Assert.Equal(28, managedNames.Length);
+            Assert.Equal(29, managedNames.Length);
             Assert.All(managedNames, name => Assert.Contains(name, fullNames));
             Assert.DoesNotContain(managedNames, name => new[] { "stop", "restart", "memory", "disasm", "scratch", "capture" }.Contains(name));
             Assert.Contains("operation_status", managedNames);
+            var managedFreeze = managedTools.EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == "freeze");
+            var freezeRequired = managedFreeze.GetProperty("inputSchema").GetProperty("required")
+                .EnumerateArray().Select(property => property.GetString()).OrderBy(name => name);
+            Assert.Equal(new[] { "frozen", "generation", "instance", "pid", "stopId", "thread" }, freezeRequired);
+            var fullFreeze = standardTools.EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == "freeze");
+            Assert.False(fullFreeze.GetProperty("inputSchema").GetProperty("properties").TryGetProperty("stopId", out _));
             Assert.Contains("debug_state", managed.Initialized.GetProperty("instructions").GetString());
 
             var eval = managedTools.EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == "eval")

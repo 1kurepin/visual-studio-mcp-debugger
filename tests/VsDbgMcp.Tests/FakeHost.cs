@@ -15,7 +15,7 @@ namespace VsDbgMcp.Tests
     /// formatter. Lets the whole shim path be tested - discovery, routing, connecting,
     /// calling, and events coming back - without Visual Studio in the picture.
     /// </summary>
-    sealed class FakeHost : IDebugHost, IProjectSystem, IOperationHost, IProfileHost, IDisposable
+    sealed class FakeHost : IDebugHost, IProjectSystem, IOperationHost, IProfileHost, IGuardedExecutionHost, IDisposable
     {
         readonly string _pipeName;
         readonly string _token;
@@ -91,6 +91,7 @@ namespace VsDbgMcp.Tests
                 rpc.AddLocalRpcTarget<IProjectSystem>(this, null);
                 rpc.AddLocalRpcTarget<IOperationHost>(this, null);
                 rpc.AddLocalRpcTarget<IProfileHost>(this, null);
+                rpc.AddLocalRpcTarget<IGuardedExecutionHost>(this, null);
 
                 var client = rpc.Attach<IShimEvents>();
                 lock (_gate) { _clients.Add(client); _rpcs.Add(rpc); }
@@ -315,6 +316,37 @@ namespace VsDbgMcp.Tests
         public Task<ProfileCollection> ProfileStopCaptureAsync(string id, CancellationToken ct = default) => ProfileRecoverAsync(id, ct);
         public Task<OperationInfo> OperationStatusAsync(string id, int seconds, CancellationToken ct = default) => Task.FromResult(new OperationInfo { OperationId = id, Kind = "build", State = "requested" });
         public Task<List<OperationInfo>> OperationsAsync(CancellationToken ct = default) => Task.FromResult(new List<OperationInfo>());
+        public ExecutionIdentity CurrentExecution { get; set; }
+        public ThreadFreezeStatus FreezeStatus { get; set; }
+        public System.Collections.Concurrent.ConcurrentQueue<StateObservation> ScriptedDebugStates { get; } = new();
+
+        public async Task<StateObservation> ObserveDebugStateAsync(string freezeStopId, CancellationToken ct = default)
+        {
+            if (ScriptedDebugStates.TryDequeue(out var scripted)) return scripted;
+            var state = await ObserveAsync(ct);
+            if (CurrentExecution != null)
+            {
+                state.Execution = CurrentExecution;
+                state.Mode = CurrentExecution.Mode;
+                state.SessionGeneration = CurrentExecution.Generation;
+            }
+
+            var active = FreezeStatus != null && (freezeStopId == null || freezeStopId == FreezeStatus.StopId)
+                ? new List<ThreadFreezeStatus> { FreezeStatus } : new List<ThreadFreezeStatus>();
+            state.ThreadFreezes = new ThreadFreezeSnapshot
+            {
+                ActiveCount = active.Count, Active = active, Recent = new List<ThreadFreezeStatus>()
+            };
+            return state;
+        }
+
+        public Task<OpResult> ExecuteGuardedAsync(string command, ExecutionIdentity expected, string stepKind, CancellationToken ct = default)
+        {
+            Record(nameof(ExecuteGuardedAsync) + ":" + command);
+            return Task.FromResult(expected.Matches(CurrentExecution) ? OpResult.Good("Guarded " + command) :
+                OpResult.Bad("Execution identity changed."));
+        }
+
         public Task<StateObservation> ObserveAsync(CancellationToken ct = default) => Task.FromResult(new StateObservation { Mode = "run", TimestampUtc = DateTime.UtcNow });
         public async Task<OperationInfo> BuildBeginAsync(BuildRequest request, CancellationToken ct = default) =>
             new OperationInfo { OperationId = "build-1", Kind = "build", State = "failed", Terminal = true,
