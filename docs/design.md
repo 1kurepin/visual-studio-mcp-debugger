@@ -185,8 +185,11 @@ There is no broker daemon. The shim reads the directory on demand, probes
 liveness, and prunes dead entries. A daemon would be one more thing to install,
 upgrade, and crash; a directory of files is self-healing at no cost.
 
-Reconnection is keyed on identity, not port or pipe name, so a VS instance that
-restarts is picked back up on the next call without the agent noticing.
+Mode changes replace the instance record atomically. Discovery leaves unreadable
+records in place for a later read. An authenticated pipe remains usable during a gap
+in discovery. A disconnected pipe requires a fresh record and handshake. A pinned
+session stays tied to its Visual Studio process ID. When Visual Studio is restarted
+under a new process ID, use `instances` to rediscover it and `use` to select it.
 
 ### Routing rules
 

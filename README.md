@@ -54,6 +54,19 @@ restarts; `profile_export` writes reports, JSON and optionally retained raw trac
 samples landed on, which binary the time went to, or what moved since the last
 capture.
 
+### Compact C#/.NET tool profile
+
+On source builds that include the managed profile, add `--profile managed` to the shim's
+arguments in your MCP client and reconnect it. This exposes 28 tools for choosing
+an instance, setting breakpoints, following debugger events, and inspecting C# values.
+Omitting the flag or specifying `--profile full` exposes the full catalog.
+
+Start with `debug_state` and confirm the debugged process. At a stop, `frame` reads
+the location, arguments and locals with a limit per scope. Use `vars` for one scope and
+`expand` for a specific reference. Managed `frame` and `expand` require the matching
+VSIX, which advertises host contract 12. On an older VSIX, use `vars` for inspection.
+Set `allowSideEffects` on `eval` only when you intend to run code in the debuggee.
+
 ## Events
 
 A reply already carries what changed. When something happened since the agent's previous
@@ -138,6 +151,11 @@ assembly versions, and the tool surface can change without reinstalling anything
 Each running instance publishes `%LOCALAPPDATA%\vsdbgmcp\inst-<pid>.json` with its pipe
 name, a token, and the workspace it has open. There is no daemon; the directory is the
 registry, and dead entries are pruned when anyone looks.
+
+A pinned client keeps its authenticated pipe while Visual Studio republishes the record.
+If the pipe disconnects, the next call discovers the selected instance and authenticates a
+new connection. The shim does not run the interrupted call again. Check its operation ID
+or the debugger state before retrying.
 
 A client must send that token before the extension serves anything on its connection.
 Visual Studio and the MCP client must run at the same elevation: both as administrator

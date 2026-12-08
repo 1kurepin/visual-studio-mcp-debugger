@@ -14,6 +14,11 @@ namespace VsDbgMcp.Shim
     static class Program
     {
         static string Instructions(ShimOptions options) =>
+            options.Managed ?
+            "Visual Studio C#/.NET debugger. Start with debug_state, then pin the Visual Studio instance and check its debugged process. " +
+            "After go or step, use wait for the next event. In break mode use frame or vars before eval, and expand only references you need. " +
+            "Allowing function evaluation runs code in the debuggee. For a pending breakpoint use operation_status and keep requestId for recovery. " +
+            "A timeout leaves the outcome unknown until you check it." :
             "Drives the Visual Studio debugger. Call 'status' first to see where things stand.\n" +
             "\n" +
             "Waiting: after launch, go, or step, call 'wait' to find out where the program stopped and why. " +
@@ -63,7 +68,13 @@ namespace VsDbgMcp.Shim
 
         static async Task<int> Main(string[] args)
         {
-            var options = ShimOptions.Parse(args);
+            ShimOptions options;
+            try { options = ShimOptions.Parse(args); }
+            catch (ArgumentException ex)
+            {
+                Console.Error.WriteLine("vsdbgmcp: " + ex.Message);
+                return 2;
+            }
             if (options.ShowHelp)
             {
                 Console.Error.WriteLine(ShimOptions.HelpText);
@@ -88,7 +99,7 @@ namespace VsDbgMcp.Shim
 
             builder.Services.AddSingleton(sessions);
 
-            builder.Services
+            var server = builder.Services
                 .AddMcpServer(o =>
                 {
                     o.ServerInfo = new Implementation { Name = "vsdbgmcp", Version = ThisVersion() };
@@ -97,17 +108,10 @@ namespace VsDbgMcp.Shim
                 .WithStdioServerTransport()
                 .WithRequestFilters(f => f
                     .AddCallToolFilter(EventsSinceTheLastCall(sessions))
-                    .AddCallToolFilter(FailuresKeepTheirOwnWords))
-                .WithTools<SessionTools>()
-                .WithTools<LifecycleTools>()
-                .WithTools<ExecutionTools>()
-                .WithTools<BreakpointTools>()
-                .WithTools<InspectionTools>()
-                .WithTools<ProfileTools>()
-                .WithTools<EvidenceTools>()
-                .WithTools<IoTools>()
-                .WithTools<BuildTools>()
-                .WithTools<OperationTools>();
+                    .AddCallToolFilter(FailuresKeepTheirOwnWords));
+
+            if (options.Managed) server.WithTools(tools: ToolCatalog.CreateManaged(sessions));
+            else server.WithTools(toolTypes: ToolCatalog.FullTypes);
 
             using (var host = builder.Build())
             {
@@ -181,12 +185,13 @@ namespace VsDbgMcp.Shim
         public const string HelpText =
             "vsdbgmcp - Visual Studio debugger over MCP\n" +
             "\n" +
-            "  vsdbgmcp [--cwd DIR] [--instance ID] [-v]\n" +
+            "  vsdbgmcp [--profile full|managed] [--cwd DIR] [--instance ID] [-v]\n" +
             "  vsdbgmcp --follow [--cwd DIR] [--instance ID|any] [--match REGEX] [-v]\n" +
             "\n" +
             "Speaks MCP over stdio. Launched by an MCP client, not by hand.\n" +
             "\n" +
             "  --cwd DIR        Route as if started in DIR. Defaults to the current directory.\n" +
+            "  --profile NAME   full (default tool catalog) or managed (compact C#/.NET tools).\n" +
             "  --instance ID    Pin to one Visual Studio instance instead of routing by directory.\n" +
             "  --follow         Print one line per debugger event to stdout instead of serving MCP.\n" +
             "                   Ends when stdin closes. Use --instance any to watch every window.\n" +
@@ -198,6 +203,7 @@ namespace VsDbgMcp.Shim
         public string Instance { get; private set; }
         public string Match { get; private set; }
         public bool Follow { get; private set; }
+        public bool Managed { get; private set; }
         public bool Verbose { get; private set; }
         public bool ShowHelp { get; private set; }
 
@@ -209,6 +215,12 @@ namespace VsDbgMcp.Shim
             {
                 switch (args[i])
                 {
+                    case "--profile":
+                        var profile = i + 1 < args.Length ? args[++i] : "";
+                        if (profile != "full" && profile != "managed")
+                            throw new ArgumentException("--profile expects full or managed.");
+                        options.Managed = profile == "managed";
+                        break;
                     case "--cwd" when i + 1 < args.Length:
                         options.Cwd = args[++i];
                         break;

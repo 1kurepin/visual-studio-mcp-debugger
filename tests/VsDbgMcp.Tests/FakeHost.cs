@@ -155,12 +155,14 @@ namespace VsDbgMcp.Tests
             throw new InvalidOperationException("the debugger said no");
         }
 
+        public int HostContract { get; set; } = Names.ContractVersion;
+
         public Task<string> HandshakeAsync(int shimContractVersion, string token)
         {
             LastToken = token;
             HandshakeCount++;
             if (FailHandshake) throw new InvalidOperationException("token does not match");
-            return Task.FromResult(Names.ContractVersion.ToString());
+            return Task.FromResult(HostContract.ToString());
         }
 
         /// <summary>What the panel would have been told.</summary>
@@ -413,6 +415,20 @@ namespace VsDbgMcp.Tests
         public Task<VarsResult> ExpandAsync(string reference, int depth, string typeModule, int? index, string key, CancellationToken ct = default) => Task.FromResult(new VarsResult());
         public FrameReport NextFrameReport { get; set; } = new FrameReport();
         public Task<FrameReport> FrameAsync(int? thread, int? frame, int maxVariables, CancellationToken ct = default) => Task.FromResult(NextFrameReport);
+        public int? LastManagedFrameLimit { get; private set; }
+        public int? LastManagedExpandDepth { get; private set; }
+
+        public Task<FrameReport> ManagedFrameAsync(int? thread, int? frame, int maxVariables, CancellationToken ct = default)
+        {
+            LastManagedFrameLimit = maxVariables;
+            return FrameAsync(thread, frame, maxVariables, ct);
+        }
+
+        public Task<VarsResult> ManagedExpandAsync(string reference, int depth, int? index, CancellationToken ct = default)
+        {
+            LastManagedExpandDepth = depth;
+            return ExpandAsync(reference, depth, null, index, null, ct);
+        }
         public Task<OpResult> WatchSetAsync(string[] expressions, CancellationToken ct = default) => Ok();
         public Task<MemoryResult> MemoryAsync(string addressOrExpression, int size, string format, CancellationToken ct = default) => Task.FromResult(new MemoryResult());
         public Task<OpResult> ProfileStartAsync(CancellationToken ct = default) => Task.FromResult(OpResult.Good());

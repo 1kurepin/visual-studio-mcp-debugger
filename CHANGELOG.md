@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Preserve authenticated debugger connections while Visual Studio republishes its
+  discovery record. Reconnect a dropped pinned connection through fresh discovery
+  and authentication. A failed discovery read leaves the file available for retry.
+- Add `--profile managed` for the 28-tool C#/.NET catalog, with bounded frame reads
+  and managed expansion on host contract 12.
+
 ## 0.10.13
 
 - The extension's description is under 280 characters, which the Marketplace upload

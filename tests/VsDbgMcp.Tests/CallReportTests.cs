@@ -65,6 +65,56 @@ namespace VsDbgMcp.Tests
         static async Task Settle() => await Task.Delay(250);
 
         [Fact]
+        public async Task A_pinned_pipe_survives_a_missing_record_and_a_forced_refresh()
+        {
+            var pid = Process.GetCurrentProcess().Id;
+            var instance = pid.ToString();
+            await _sessions.UseAsync(instance, CancellationToken.None);
+            var link = await _sessions.ResolveAsync(null, CancellationToken.None);
+
+            File.Delete(Path.Combine(_dir, Names.InstanceFilePrefix + pid + Names.InstanceFileSuffix));
+            await _sessions.RefreshAsync(true, CancellationToken.None);
+
+            Assert.Same(link, await _sessions.ResolveAsync(instance, CancellationToken.None));
+            Assert.Same(link, await _sessions.ResolveAsync(null, CancellationToken.None));
+            Assert.Contains(link, await _sessions.AllAsync(CancellationToken.None));
+            Assert.Equal(1, _host.HandshakeCount);
+        }
+
+        [Fact]
+        public async Task Reconnecting_a_pinned_instance_uses_a_fresh_record_and_handshake()
+        {
+            var pid = Process.GetCurrentProcess().Id;
+            var instance = pid.ToString();
+            var path = Path.Combine(_dir, Names.InstanceFilePrefix + pid + Names.InstanceFileSuffix);
+            await _sessions.UseAsync(instance, CancellationToken.None);
+            var old = await _sessions.ResolveAsync(null, CancellationToken.None);
+            old.Dispose();
+            File.Delete(path);
+            await Assert.ThrowsAsync<RoutingException>(() => _sessions.ResolveAsync(null, CancellationToken.None));
+
+            var record = new InstanceRecord
+            {
+                Pid = pid,
+                Pipe = "vsdbgmcp-reconnect-" + Guid.NewGuid().ToString("N"),
+                Token = "replacement",
+                Contract = Names.ContractVersion,
+                DebugMode = DebugModes.Break,
+                Workspace = old.Record.Workspace
+            };
+            using var replacement = new FakeHost(record.Pipe, record.Token);
+            replacement.Start();
+            File.WriteAllText(path, InstanceFile.Serialize(record));
+
+            var reconnected = await _sessions.ResolveAsync(null, CancellationToken.None);
+            Assert.NotSame(old, reconnected);
+            Assert.True(reconnected.IsConnected);
+            Assert.Equal(instance, reconnected.Id);
+            Assert.Equal(1, replacement.HandshakeCount);
+            Assert.Equal(1, _host.HandshakeCount);
+        }
+
+        [Fact]
         public async Task A_call_is_reported_with_what_the_agent_was_given()
         {
             var text = await new LifecycleTools(_sessions).Status(null, CancellationToken.None);

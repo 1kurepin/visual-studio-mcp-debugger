@@ -1082,7 +1082,13 @@ namespace VsDbgMcp.Host
         /// the source are read at all, which nobody does until a value has already
         /// misled them.
         /// </summary>
-        public Task<FrameReport> FrameAsync(int? thread, int? frame, int maxVariables, CancellationToken ct = default) => DebuggeeAsync(() =>
+        public Task<FrameReport> FrameAsync(int? thread, int? frame, int maxVariables, CancellationToken ct = default)
+            => ReadFrameAsync(thread, frame, maxVariables, false, nameof(FrameAsync));
+
+        public Task<FrameReport> ManagedFrameAsync(int? thread, int? frame, int maxVariables, CancellationToken ct = default)
+            => ReadFrameAsync(thread, frame, Math.Max(1, Math.Min(maxVariables, 100)), true, nameof(ManagedFrameAsync));
+
+        Task<FrameReport> ReadFrameAsync(int? thread, int? frame, int maxVariables, bool managed, string caller) => DebuggeeAsync(() =>
         {
             // Naming a thread here does what select would have done, and leaves it
             // chosen afterwards, because reading one frame of a worker is nearly always
@@ -1110,35 +1116,36 @@ namespace VsDbgMcp.Host
             report.ProcessName = who.Name;
             report.Pid = who.Pid;
 
-            var arguments = Section(chosen, "args", maxVariables, "arguments", null);
+            var arguments = Section(chosen, "args", maxVariables, "arguments", null, managed);
             report.Sections.Add(arguments);
 
             // The engine's locals filter hands back the arguments too, so without this
             // every argument is printed twice and counted twice in what is not evidence.
             // Taken out before the cap, or the cap counts rows nobody is shown.
-            report.Sections.Add(Section(chosen, "locals", maxVariables, "locals", arguments.Nodes));
+            report.Sections.Add(Section(chosen, "locals", maxVariables, "locals", arguments.Nodes, managed));
 
-            var self = ThisObject(chosen);
-            if (self != null)
+            if (!managed)
             {
-                report.Sections.Add(new VarSection
+                var self = ThisObject(chosen);
+                if (self != null)
                 {
-                    Name = "this",
-                    Nodes = new List<VarNode> { self }
-                });
-            }
+                    report.Sections.Add(new VarSection
+                    {
+                        Name = "this",
+                        Nodes = new List<VarNode> { self }
+                    });
+                }
 
-            // Anything doubtful gets its second reading here, so the reply carries an
-            // answer rather than a list of things for the caller to go and check. What
-            // will not settle keeps its doubt and is reported.
-            foreach (var section in report.Sections)
-            {
-                foreach (var node in section.Nodes) ExpressionEval.Settle(chosen.Frame, node);
+                // Anything doubtful gets its second reading here, so the reply carries an
+                // answer rather than a list of things for the caller to go and check.
+                foreach (var section in report.Sections)
+                foreach (var node in section.Nodes)
+                    ExpressionEval.Settle(chosen.Frame, node);
             }
 
             DescribeWhereTheCodeCameFrom(report);
             return report;
-        });
+        }, caller);
 
         /// <summary>
         /// One scope's variables, cut to a length a reader will actually read.
@@ -1150,9 +1157,11 @@ namespace VsDbgMcp.Host
         /// written to stop giving in the first place.
         /// </summary>
         VarSection Section(ChosenFrame chosen, string scope, int max, string named,
-            List<VarNode> alreadyShown)
+            List<VarNode> alreadyShown, bool managed)
         {
-            var read = ExpressionEval.Scope(chosen.Frame, scope, 1, null, true);
+            // Give the managed locals scan room for the arguments it will drop.
+            var readLimit = managed ? max + (alreadyShown?.Count ?? 0) : 500;
+            var read = ExpressionEval.Scope(chosen.Frame, scope, 1, null, !managed, readLimit);
             var nodes = Excluding(read.Nodes, alreadyShown);
             var section = new VarSection { Name = named, Nodes = nodes };
 
@@ -1379,6 +1388,14 @@ namespace VsDbgMcp.Host
             if (wrongModule != null) return new VarsResult { Message = wrongModule, Failed = true };
 
             return ReadIn(chosen, ExpressionEval.Expand(chosen.Frame, reference, depth, typeModule, index, key));
+        });
+
+        public Task<VarsResult> ManagedExpandAsync(string reference, int depth, int? index, CancellationToken ct = default) => DebuggeeAsync(() =>
+        {
+            var chosen = CurrentFrame();
+            if (chosen.Refusal != null) return new VarsResult { Message = chosen.Refusal, Failed = true };
+            return ReadIn(chosen, ExpressionEval.Expand(chosen.Frame, reference, Math.Max(1, Math.Min(depth, 3)),
+                null, index, null, includeNativeFallback: false));
         });
 
         static VarsResult ReadIn(ChosenFrame chosen, VarsResult result)

@@ -158,6 +158,10 @@ happens, and can stop them all.
 60 tools, grouped as: session, lifecycle, execution, breakpoints, inspection,
 profiling, evidence, debuggee I/O, and build.
 
+Source builds that include the managed profile can start the shim with `--profile managed`
+for a 28-tool C#/.NET catalog. The two managed frame and expansion calls require the
+matching Visual Studio extension.
+
 Worth knowing about:
 
 - **`wait`** — pass `instance: "any"` to return as soon as *any* connected window stops,

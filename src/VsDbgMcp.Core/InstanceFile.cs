@@ -27,8 +27,8 @@ namespace VsDbgMcp
 
             // Replace in one step. A reader either sees the old file or the new one,
             // never a half-written one.
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(temp, path);
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
         }
 
         public static void Remove(int pid)
