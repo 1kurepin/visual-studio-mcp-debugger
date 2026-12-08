@@ -28,3 +28,30 @@ A separate `(frozen)` marker indicates a user-visible suspension. Managed
 Thaw and disconnect recovery release the one suspension owned by the original
 connection and preserve other suspensions. The full profile's existing
 `freeze` command retains its original argument shape.
+
+## Live IIS smoke test
+
+Use an idle local .NET Framework test application in a dedicated IIS pool
+with one application and one worker. Select a read-only GET endpoint that
+returns HTTP 200 and a consistent public body marker. Choose a source line
+with matching PDBs that the GET reaches. The worker must handle a second
+request while the first request's thread is held.
+
+Open the matching solution in an elevated experimental Visual Studio profile
+with a fresh `VSDBGMCP_DATA_DIR`, the fork's VSIX, and an empty breakpoint list.
+Run the matching shim from the same Windows account and elevation. Replace the
+illustrative paths, IDs and endpoint below with those from the test setup.
+
+```powershell
+python tests/live/managed_iis_freeze.py --shim .\artifacts\shim\vsdbgmcp.exe `
+  --data C:\test\debugger-registry --solution C:\test\Site\Site.sln `
+  --source C:\test\Site\Status.aspx.cs --line 24 --module App_Web_status.aspx `
+  --ide 1234 --worker 5678 --pool TestPool `
+  --url http://localhost:8080/Status.aspx --marker "Status page" `
+  --output C:\test\managed-freeze-results.jsonl
+```
+
+The script runs explicit Thaw and disconnect recovery in sequence. For each
+case it verifies that the parallel GET finishes while the original is pending
+and that the original finishes before it sends Detach. The output records
+both request outcomes, the release and the post-Detach health check.
