@@ -35,6 +35,8 @@ int total = 42;
 Console.WriteLine(total);
 ```
 
-Ask your agent to call `instances`, pass the Visual Studio ID to `use`, and call `frame` with `{"maxVariables": 5}` to read `total`.`nIf the pipe disconnects while Visual Studio is still open, call `status` when the selected instance is discoverable again.
+Ask your agent to call `instances`, pass the Visual Studio ID to `use`, and call `frame` with `{"maxVariables": 5}` to read `total`.
+
+If the pipe disconnects while Visual Studio is still open, call `status` when the selected instance is discoverable again.
 
 [Full tool and troubleshooting guide](https://github.com/1kurepin/visual-studio-mcp-debugger/blob/0c3f9ef104344232f030386e243b4d5bc9af9aff/README.md) · [Architecture and routing](docs/design.md) · [Shim updates](docs/shim-updates.md) · [MIT license](LICENSE)
