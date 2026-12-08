@@ -8,7 +8,7 @@ windows can be driven from one agent session.
 
 ## Changes in this fork
 
-The `managed-profile-reconnect` branch adds two changes to upstream v0.10.13.
+This fork adds two .NET debugging improvements to upstream v0.10.13.
 
 - **Compact .NET debugging profile.** Start the MCP shim with `--profile managed`
   to expose 28 tools for C# debugging, down from 60 in the full catalog. Use `frame`
@@ -19,15 +19,18 @@ The `managed-profile-reconnect` branch adds two changes to upstream v0.10.13.
 
 ### Example
 
-1. [Build the feature branch](https://github.com/1kurepin/vsdbgmcp/tree/managed-profile-reconnect#building-it),
-   install its matching VSIX, and add `--profile managed` to your MCP client's shim arguments.
+1. [Build this fork](#building-it), install its VSIX, and add `--profile managed`
+   to your MCP client's shim arguments.
 2. In a C# console app, add `int total = 42;` followed by `Console.WriteLine(total);`.
    Set a breakpoint on the second line and run to it. Call `instances` and pass the
    Visual Studio ID to `use`. Call `frame` with `{"maxVariables": 5}` to inspect `total`.
 3. If the pipe disconnects, call `status` once the same instance is discoverable
    again. If Visual Studio restarts, get its new ID from `instances` and pass it to `use`.
 
-[View the two-commit diff against upstream v0.10.13](https://github.com/1kurepin/vsdbgmcp/compare/e29625ec064bdcb16b21fe58964d0ce60aab3e62...18efd472ee32f3148ad9745eee9845d60e22a1a9).
+[View the two-commit diff against upstream v0.10.13](https://github.com/1kurepin/visual-studio-mcp-debugger/compare/e29625ec064bdcb16b21fe58964d0ce60aab3e62...18efd472ee32f3148ad9745eee9845d60e22a1a9).
+
+See the [ReSharper regression checks](tests/live/resharper.md) for the earlier
+command-routing fix and how to verify keyboard behavior.
 
 ## What it does
 
